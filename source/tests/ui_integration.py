@@ -18,7 +18,7 @@ from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, c
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'enable-confirm-0.3.1'
+OUTPUT = BASE / 'verification' / 'daily-schedule-0.3.2'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -237,15 +237,11 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             capture(root, ('schedule', 'security', 'about')[index] + '-preview.png')
         check('tabs_keep_same_page_bounds', positions[0] == positions[1] == positions[2])
         app.book.select(0)
-        days = [child for child in root.nametowidget(app.book.tabs()[0]).winfo_children()
-                if child.winfo_class() == 'Frame'][1].winfo_children()
-        days[0].invoke()
-        check('weekday_click_toggles_off', not app.days[0].get())
-        # <<Invoke>> follows ttk's keyboard activation binding without depending
-        # on whichever desktop window the user currently has focused.
-        days[0].event_generate('<<Invoke>>')
-        root.update()
-        check('weekday_keyboard_activation_toggles_on', app.days[0].get())
+        schedule_children = root.nametowidget(app.book.tabs()[0]).winfo_children()
+        check('weekday_selection_removed', not hasattr(app, 'days') and
+              all('哪些天' not in str(child.cget('text')) for child in schedule_children if 'text' in child.keys()))
+        check('schedule_explains_daily_repetition', any('启用后每天按此时间执行' in str(child.cget('text'))
+              for child in schedule_children if 'text' in child.keys()))
         choose_time(app, 0, 0, 3)
         choose_time(app, 0, 12, 34)
         choose_time(app, 1, 23, 59, cancel=True)
@@ -328,7 +324,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             app.save_button.invoke()
             app.save()
             check('unchanged_settings_do_not_confirm_or_write', confirmation.call_count == 0 and write.call_count == 0)
-        for variable, changed in ((app.start, '23:30'), (app.end, '08:00'), (app.days[0], False), (app.autostart, True)):
+        for variable, changed in ((app.start, '23:30'), (app.end, '08:00'), (app.autostart, True)):
             previous = variable.get()
             variable.set(changed)
             check('form_edit_restores_save_button', not app.save_button.instate(['disabled']) and app.save_button.cget('text') == '保存设置')
@@ -644,6 +640,27 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             pass  # The explicit-exit test already destroyed the application.
         app.shutdown()
         check('shutdown_cancels_pending_callbacks', not app.jobs)
+
+with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
+    clock = [datetime(2026, 12, 11, 0, 5)]
+    initial = Engine(td, now=lambda: clock[0])
+    initial.save({**initial.config, 'enabled': True, 'password': hash_password(TEST_PASSWORD)})
+    for phase, expected_blocked in (('before_unlock', True), ('after_unlock', False), ('next_night', True)):
+        if phase == 'next_night':
+            clock[0] = datetime(2026, 12, 12, 23, 5)
+        root = tk.Tk()
+        probe = App(root, Engine(td, now=lambda: clock[0]), safe_test=True, background=True)
+        try:
+            root.update()
+            probe.tick(schedule=False)
+            root.update()
+            check('background_restart_' + phase, bool(probe.lock_windows) == expected_blocked and probe._blocked == expected_blocked)
+            if phase == 'before_unlock':
+                probe.lock_entry.insert(0, TEST_PASSWORD)
+                probe.unlock_current_window(probe.lock_entry)
+                check('restart_probe_password_releases_window', probe.engine.status()['released'] and not probe.lock_windows)
+        finally:
+            probe.shutdown()
 
 for scale in (1.0, 1.5, 2.0):
     with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:

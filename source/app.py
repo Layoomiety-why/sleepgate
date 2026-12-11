@@ -578,7 +578,6 @@ class App:
 
         self.start = tk.StringVar()
         self.end = tk.StringVar()
-        self.days = [tk.BooleanVar() for _ in range(7)]
         self.autostart = tk.BooleanVar()
         self.current_password = tk.StringVar()
         self.display_password = None
@@ -596,12 +595,7 @@ class App:
             button.pack(anchor='w')
             self.time_buttons.append(button)
         self.label(schedule, '点击选择时间 · 00:00 是午夜，12:00 是中午。\n结束早于开始时，自动跨到次日。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((10, 18)))
-        self.label(schedule, '在哪些天的晚上开始', 10, INK, bold=True).pack(anchor='w', pady=self.px((0, 8)))
-        week = tk.Frame(schedule, bg=PAPER)
-        week.pack(anchor='w')
-        for i, text in enumerate(('一', '二', '三', '四', '五', '六', '日')):
-            ttk.Checkbutton(week, text=text, variable=self.days[i]).pack(side='left', padx=self.px((0, 11)))
-        self.label(schedule, '口令解锁后，本次时段不再限制；下一次计划自动恢复。', 9, MUTED).pack(anchor='w', pady=self.px((18, 14)))
+        self.label(schedule, '启用后每天按此时间执行，直到手动停用。\n口令解锁后，本次时段不再限制；下一天自动恢复。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((0, 14)))
         ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart).pack(anchor='w', pady=self.px(5))
         self.label(schedule, '锁屏覆盖所有显示器；关闭主窗口后仍在托盘继续运行。', 9, MUTED, wraplength=590, justify='left').pack(anchor='w', pady=self.px((17, 0)))
 
@@ -641,16 +635,16 @@ class App:
         # Reserve footer space before the expanding page, including on smaller displays.
         actions.pack_configure(side='bottom', before=book)
         self.notice.pack_configure(side='bottom', before=book)
-        for variable in (self.start, self.end, self.autostart, *self.days):
+        for variable in (self.start, self.end, self.autostart):
             variable.trace_add('write', lambda *args: self.refresh_settings_state())
 
     def form_settings(self):
         return dict(start=self.start.get(), end=self.end.get(),
-                    days=[i for i, var in enumerate(self.days) if var.get()], autostart=self.autostart.get())
+                    autostart=self.autostart.get())
 
     def settings_changed(self):
         saved = self.engine.config
-        return any(value != (sorted(saved[key]) if key == 'days' else saved[key])
+        return any(value != saved[key]
                    for key, value in self.form_settings().items())
 
     def refresh_settings_state(self):
@@ -666,8 +660,6 @@ class App:
         self.start.set(c['start'])
         self.end.set(c['end'])
         self.autostart.set(c['autostart'])
-        for i, var in enumerate(self.days):
-            var.set(i in c['days'])
         self.refresh_password()
         self.refresh_settings_state()
 

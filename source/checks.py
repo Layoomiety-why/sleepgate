@@ -55,6 +55,10 @@ def run_checks(base_directory=None):
             ticks = [100.0]
             engine = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
             check('initial_lock', engine.status()['blocked'])
+            check('restart_without_password_stays_locked', Engine(td, now=lambda: clock[0]).status()['blocked'])
+            legacy = copy.deepcopy(config)
+            legacy['days'] = [3]
+            check('legacy_weekdays_do_not_skip_next_night', window_for(legacy, datetime(2026, 12, 11, 23, 5)) is not None)
             end = engine.unlock_current_window(password)
             check('immediate_current_window_release', end == datetime(2026, 12, 11, 7) and engine.status()['released'])
             check('release_keeps_future_schedule_enabled', engine.config['enabled'])

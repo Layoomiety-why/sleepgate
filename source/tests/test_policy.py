@@ -48,11 +48,41 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(bool(window_for(self.config, datetime.fromisoformat(value))), expected)
 
-    def test_weekday_is_start_day(self):
+    def test_daily_schedule_ignores_legacy_weekday_selection(self):
         self.config['days'] = [3]  # Thursday
-        self.assertIsNotNone(window_for(self.config, datetime(2026, 12, 11, 6, 30)))
-        self.assertIsNone(window_for(self.config, datetime(2026, 12, 11, 23, 30)))
-        self.assertIsNone(window_for(self.config, datetime(2026, 12, 10, 6, 30)))
+        for day in range(7):
+            night = datetime(2026, 12, 7 + day, 23, 30)
+            with self.subTest(day=day):
+                self.assertIsNotNone(window_for(self.config, night))
+                self.assertIsNotNone(window_for(self.config, night + timedelta(hours=7)))
+                self.assertIsNone(window_for(self.config, night + timedelta(hours=8)))
+
+    def test_legacy_profile_loads_daily_without_rewriting_private_files(self):
+        for legacy_days in ([3], [], [7]):
+            with self.subTest(days=legacy_days):
+                self.config['days'] = legacy_days
+                atomic_json(self.directory / 'config.json', self.config)
+                original = (self.directory / 'config.json').read_bytes()
+                reopened = self.reopen()
+                self.assertNotIn('days', reopened.config)
+                self.assertEqual(original, (self.directory / 'config.json').read_bytes())
+                self.clock = datetime(2026, 12, 12, 23, 30)
+                self.assertTrue(reopened.status()['blocked'])
+                reopened.save(reopened.config)
+                self.assertNotIn('days', json.loads((self.directory / 'config.json').read_text(encoding='utf-8')))
+
+    def test_restart_without_release_stays_blocked_across_midnight(self):
+        self.assertTrue(self.engine.status()['blocked'])
+        self.advance(3600)
+        reopened = self.reopen()
+        self.assertTrue(reopened.config['enabled'])
+        self.assertTrue(reopened.status()['blocked'])
+        self.assertFalse(reopened.status()['released'])
+
+    def test_restart_after_missing_a_whole_night_locks_next_night(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.clock = datetime(2026, 12, 13, 0, 30)
+        self.assertTrue(self.reopen().status()['blocked'])
 
     def test_same_day_window(self):
         self.config.update(start='12:00', end='14:00')
@@ -60,7 +90,7 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(window_for(self.config, datetime(2026, 12, 10, 23)))
 
     def test_invalid_schedule_rejected_without_mutation(self):
-        for field, value in [('start', '24:00'), ('end', '07:60'), ('start', '3:00'), ('days', []), ('days', [7]), ('end', '23:00'), ('emergency_minutes', 0), ('emergency_minutes', 121), ('max_emergencies', 0), ('password', None), ('enabled', 'yes')]:
+        for field, value in [('start', '24:00'), ('end', '07:60'), ('start', '3:00'), ('end', '23:00'), ('emergency_minutes', 0), ('emergency_minutes', 121), ('max_emergencies', 0), ('password', None), ('enabled', 'yes')]:
             candidate = copy.deepcopy(self.config)
             candidate[field] = value
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
@@ -183,19 +213,19 @@ class PolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reopen()
 
-    def test_next_start_obeys_enabled_days_and_start_boundary(self):
+    def test_next_start_is_daily_and_obeys_start_boundary(self):
         self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 22, 55)), datetime(2026, 12, 10, 23))
         self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23)), datetime(2026, 12, 11, 23))
         self.config['days'] = [4]
-        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 22, 55)), datetime(2026, 12, 11, 23))
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 22, 55)), datetime(2026, 12, 10, 23))
         self.config['enabled'] = False
         self.assertIsNone(next_start(self.config, self.clock))
 
-    def test_next_start_crosses_midnight_and_next_week(self):
+    def test_next_start_crosses_midnight_without_skipping_days(self):
         self.config.update(start='00:02', days=[4])
         self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 57)), datetime(2026, 12, 11, 0, 2))
         self.config.update(start='23:00', days=[3])
-        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 1)), datetime(2026, 12, 17, 23))
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 1)), datetime(2026, 12, 11, 23))
 
     def test_disable_preserves_plan_password_and_emergency_state(self):
         self.engine.unlock_current_window(TEST_PASSWORD)

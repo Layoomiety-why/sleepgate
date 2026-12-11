@@ -12,10 +12,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.3.1'
+VERSION = '0.3.2'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
-    'days': list(range(7)), 'emergency_minutes': 15, 'max_emergencies': 1,
+    'emergency_minutes': 15, 'max_emergencies': 1,
     'autostart': True, 'keyboard_guard': True, 'password': None,
 }
 
@@ -33,8 +33,6 @@ def validate(config):
             raise ValueError('开关配置无效：' + key)
     if minutes(config['start']) == minutes(config['end']):
         raise ValueError('开始和结束时间不能相同。')
-    if not config['days'] or any(type(d) is not int or d not in range(7) for d in config['days']):
-        raise ValueError('请至少选择一天。')
     for key, minimum, maximum in [('emergency_minutes', 1, 120), ('max_emergencies', 1, 10)]:
         if type(config[key]) is not int or not minimum <= config[key] <= maximum:
             raise ValueError('应急时长应为 1—120 分钟，次数应为 1—10 次。')
@@ -46,6 +44,8 @@ def validate(config):
             raise ValueError('口令记录无效。')
     if config['enabled'] and not pwd:
         raise ValueError('启用限制前，请先设置应急口令。')
+    # Weekday selection was removed: legacy profiles now run every day.
+    config.pop('days', None)
     return config
 
 def strong_password(value):
@@ -78,14 +78,12 @@ def verify_password(value, record):
         return False
 
 def window_for(config, now):
-    """Return [start,end) anchored to the chosen START weekday, including midnight."""
+    """Return the daily [start,end) window, including its overnight portion."""
     if not config['enabled']:
         return None
     start_min, end_min = minutes(config['start']), minutes(config['end'])
     for ago in (0, 1):
         day = now.date() - timedelta(days=ago)
-        if day.weekday() not in config['days']:
-            continue
         start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=start_min)
         end = datetime.combine(day, datetime.min.time()) + timedelta(minutes=end_min)
         if end_min < start_min:
@@ -95,16 +93,15 @@ def window_for(config, now):
     return None
 
 def next_start(config, now):
-    """Return the next selected start strictly after now, including next week."""
+    """Return the next daily start strictly after now."""
     if not config['enabled']:
         return None
     start_min = minutes(config['start'])
-    for ahead in range(8):
+    for ahead in (0, 1):
         day = now.date() + timedelta(days=ahead)
-        if day.weekday() in config['days']:
-            start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=start_min)
-            if start > now:
-                return start
+        start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=start_min)
+        if start > now:
+            return start
     return None
 
 
