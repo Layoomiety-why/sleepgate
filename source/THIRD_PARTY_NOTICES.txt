@@ -1,0 +1,20 @@
+SleepGate's own source code is provided under the MIT License (see LICENSE).
+
+The Windows executable bundles CPython 3.10.10 (Python Software Foundation
+License), including its standard library and Tkinter; Tcl/Tk (Tcl/Tk license);
+and a PyInstaller 6.17.0 bootloader (GPLv2 or later with the PyInstaller
+bootloader exception). The exception permits distribution of applications
+created with PyInstaller under the application's own license.
+
+Python license: https://docs.python.org/3.10/license.html
+Tcl/Tk license: https://www.tcl-lang.org/software/tcltk/license.html
+PyInstaller license: https://pyinstaller.org/en/stable/license.html
+
+The Windows system tray uses pystray 0.19.5 (LGPL-3.0) and Pillow 11.3.0
+(MIT-CMU), with six 1.17.0 (MIT). These are included in the Windows package.
+Their licenses are included in the delivery's licenses folder.
+PyInstaller's hooks/contrib and build dependencies are build tools, not
+application features.
+
+Bundled dependency license texts are in the licenses directory of the
+delivery archive. This application has no Internet connectivity or telemetry.

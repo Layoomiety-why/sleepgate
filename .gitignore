@@ -1,0 +1,36 @@
+# Python environments, caches and build outputs
+__pycache__/
+*.py[cod]
+.venv/
+.build-venv/
+.build/
+dist/
+*.spec
+
+# Isolated test profiles and generated UI verification artifacts
+/test-data/
+/ui-verification.json
+/界面预览.png
+/锁屏预览.png
+
+# Local runtime configuration and state
+config.json
+state.json
+error.log
+
+# Local evidence, historical copies, release binaries and tools
+/verification/
+/releases/
+/.tools/
+/PROJECT_STATUS.md
+*.exe
+*.zip
+*.7z
+*.tar.gz
+*.lnk
+source-before/
+backups/
+.env
+.env.*
+*.pem
+*.key

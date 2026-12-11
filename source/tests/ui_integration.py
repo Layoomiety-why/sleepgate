@@ -1,0 +1,146 @@
+"""Exercise the real Tk UI without enabling live desktop restrictions or autostart."""
+from datetime import datetime, timedelta
+import ctypes
+from ctypes import wintypes
+import json
+from pathlib import Path
+import sys
+import tempfile
+import tkinter as tk
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app import App, setup_dpi
+from core import Engine
+from platform_windows import KeyboardGuard, SingleInstance, monitors, position_overlay
+from PIL import ImageGrab
+
+BASE = Path(__file__).resolve().parents[2]
+TEST_PASSWORD = 'Local-UI-integration!2026'
+report = []
+
+def check(name, value):
+    if not value:
+        raise AssertionError(name)
+    report.append({'name': name, 'passed': True})
+
+def capture(root, name):
+    root.lift()
+    root.update()
+    root.after(200)
+    root.update()
+    box = (root.winfo_rootx(), root.winfo_rooty(), root.winfo_rootx() + root.winfo_width(), root.winfo_rooty() + root.winfo_height())
+    ImageGrab.grab(bbox=box).save(BASE / name)
+
+setup_dpi()
+(BASE / 'test-data').mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
+    clock = [datetime(2026, 12, 10, 22, 45)]
+    ticks = [1000.0]
+    engine = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
+    root = tk.Tk()
+    app = App(root, engine, safe_test=True)
+    try:
+        root.update()
+        check('first_launch_disabled', not engine.config['enabled'] and not app.lock_windows)
+        check('footer_controls_visible', app.notice.winfo_rooty() + app.notice.winfo_height() < root.winfo_rooty() + root.winfo_height())
+        check('sidebar_time_fits_width', app.sidebar_time.winfo_reqwidth() < app.px(240))
+        check('dpi_window_scaled_together', root.winfo_width() == app.px(1000) and root.winfo_height() == app.px(730))
+        with patch.object(app, 'shutdown') as shutdown:
+            root.tk.call(root.protocol('WM_DELETE_WINDOW'))
+            check('window_x_really_exits_when_disabled', shutdown.call_count == 1)
+        app.new_password.set(TEST_PASSWORD)
+        app.repeat_password.set(TEST_PASSWORD)
+        app.autostart.set(False)
+        app.save()
+        check('save_password_without_enabling', bool(engine.config['password']) and not engine.config['enabled'])
+        app.enabled.set(True)
+        app.save()
+        check('explicit_enable', engine.config['enabled'])
+        with patch.object(app, 'ask_auth', return_value=False), patch.object(app, 'shutdown') as shutdown:
+            root.tk.call(root.protocol('WM_DELETE_WINDOW'))
+            check('enabled_window_x_requires_password', shutdown.call_count == 0)
+        with patch.object(app, 'ask_auth', return_value=False):
+            app.start.set('22:00')
+            app.save()
+        check('denied_edit_does_not_mutate', engine.config['start'] == '23:00')
+        app.load_form()
+        app.tick(schedule=False)
+        capture(root, 'main-preview.png')
+        clock[0] = datetime(2026, 12, 10, 23, 0)
+        app.tick(schedule=False)
+        root.update()
+        check('scheduled_overlay_created', len(app.lock_windows) == 1 and app._blocked)
+        entry = tk.Entry(root)
+        entry.insert(0, 'incorrect')
+        app.emergency(entry)
+        check('wrong_password_stays_blocked', engine.status()['blocked'] and app.lock_errors[0].cget('text'))
+        entry.insert(0, TEST_PASSWORD)
+        app.emergency(entry)
+        check('correct_password_lifts_overlay', not app.lock_windows and not app._blocked and engine.status()['used'] == 1)
+        clock[0] += timedelta(minutes=15)
+        ticks[0] += 900
+        app.tick(schedule=False)
+        check('expiry_recreates_overlay', len(app.lock_windows) == 1 and app._blocked)
+        entry.insert(0, TEST_PASSWORD)
+        app.emergency(entry)
+        check('quota_rejection_shown_in_ui', engine.status()['blocked'] and '次数' in app.lock_errors[0].cget('text'))
+        entry.insert(0, TEST_PASSWORD)
+        app.disable_from_lock(entry)
+        check('verified_admin_stop', not engine.config['enabled'] and not app.lock_windows)
+        app.start_preview()
+        root.update()
+        capture(app.lock_windows[0], 'lock-preview.png')
+        check('preview_is_closeable', app.preview)
+        app.hide_lock()
+        check('preview_cleanup', not app.lock_windows)
+        check('no_ui_callback_error', app.last_exception is None)
+        # Native Windows hooks are installed with blocking permanently FALSE.
+        guard = KeyboardGuard(lambda: False)
+        guard.install()
+        check('native_keyboard_hook_install', bool(guard.handle))
+        guard.close()
+        check('native_keyboard_hook_uninstall', guard.handle is None)
+        screens = monitors()
+        check('native_monitor_enumeration', bool(screens))
+        w = tk.Toplevel(root)
+        w.overrideredirect(True)
+        for x, y, width, height in screens:
+            rect = (x + 20, y + 20, 220, 140)
+            position_overlay(w, rect)
+            root.update()
+            native = wintypes.RECT()
+            api = ctypes.windll.user32
+            api.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            api.GetAncestor.restype = wintypes.HWND
+            api.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            handle = api.GetAncestor(w.winfo_id(), 2)
+            api.GetWindowRect(handle, ctypes.byref(native))
+            check('absolute_monitor_position_' + str(x), (native.left, native.top, native.right - native.left, native.bottom - native.top) == rect)
+        w.destroy()
+        first = SingleInstance(td)
+        second = SingleInstance(td)
+        check('native_duplicate_launch_guard', not first.existing and second.existing)
+        second.request_show()
+        check('second_launch_requests_show', first.consume_show())
+        check('show_signal_is_consumed_once', not first.consume_show())
+        first.close()
+        second.close()
+        check('live_profile_untouched', not (Path(td).parent / 'config.json').exists())
+        app.run_background()
+        root.update()
+        check('background_removes_taskbar_window', root.state() == 'withdrawn' and app.tray is not None)
+        check('native_tray_icon_visible', app.tray.icon.visible)
+        app.events.put('open')
+        app.poll_events()
+        root.update()
+        check('tray_open_restores_window', root.state() == 'normal')
+        tray_thread = app.tray.thread
+        app.events.put('quit')
+        app.poll_events()
+        check('tray_exit_stops_process_ui', app.closing and not tray_thread.is_alive())
+    finally:
+        app.shutdown()
+
+(BASE / 'ui-verification.json').write_text(json.dumps({'passed': True, 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
+print(json.dumps({'passed': True, 'checks': len(report)}, ensure_ascii=False))

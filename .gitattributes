@@ -1,0 +1,2 @@
+# Preserve exact release source bytes, including original CRLF and BOM.
+* -text
