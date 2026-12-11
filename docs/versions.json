@@ -1,0 +1,282 @@
+{
+  "schema_version": 1,
+  "versions": [
+    {
+      "version": "0.2.0",
+      "original_deployment_shanghai": "2026-12-10T10:26:27",
+      "source_sha256": {
+        "app.py": "82c49839dae476d0097e160e8fbcdc7352aff6894ab6f334ac581c5e22740026",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "5d956d74677081d9a03733995552a2ca4be77fca82ef310b382ef419c5da626b",
+        "core.py": "9ab56f04f8aec58f79a29957f27674207bb07b657c870a5b59e4af22c7a6d92b",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "c2262a602f0734918ec72b0dd4b4347cecce247ec67cb74e0390d905a11c99a8",
+        "README.md": "43f4dd3ff3df7e09b8afaec14330da7bf84cadff585c25551be49a5c29fff211",
+        "tests/test_policy.py": "8450ed8958d09fb76e629750e0049af9ebb35a8ee1377bf90e1c858cad0f084b",
+        "tests/ui_integration.py": "1939d404726d56c57cab2a6f17d3fd1de330c440143644b22df4c463e02aba9b",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56"
+      },
+      "exe_sha256": "c3b95aecbfd4adb8503beb27b0dbf973dde8f2ba524713565b6b7c5136f5ae8c",
+      "historical_import": true,
+      "original_evidence": "baseline-0.2.0",
+      "historical_tests": {
+        "ui_checks": 30,
+        "exe_checks": 15
+      },
+      "git_commit": "19948a2a67f3cb13c5f08762f4077ea283629f69"
+    },
+    {
+      "version": "0.2.1",
+      "original_deployment_shanghai": "20261210-230313",
+      "source_sha256": {
+        "app.py": "982e5ca3baf88cc8faa72639bb5a7ba8bcd28e9db22a4a3dbdd47fe8dbd45f7d",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "5d956d74677081d9a03733995552a2ca4be77fca82ef310b382ef419c5da626b",
+        "core.py": "70210ac9181106a55820e1000add0b50ffef7b1480d8f99b959b76aa7deba356",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "c2262a602f0734918ec72b0dd4b4347cecce247ec67cb74e0390d905a11c99a8",
+        "README.md": "d950d043c81124215b4412c6d00f16e253393565ef92f37cf15a11b02063d6bd",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "8450ed8958d09fb76e629750e0049af9ebb35a8ee1377bf90e1c858cad0f084b",
+        "tests/ui_integration.py": "b2ed3e2bed90fab0f514885f11296e18e08ee99ab67eaa20ea23785169079d72"
+      },
+      "exe_sha256": "4e95c3adf411152ff0284136f39921be05c5d0f73c726a47eba1ca33c4da4824",
+      "historical_import": true,
+      "original_evidence": "ui-refresh-0.2.1",
+      "historical_tests": {
+        "ui_checks": 56,
+        "exe_checks": 15
+      },
+      "git_commit": "6659cba6b8856ef488a2acbca8e42e5683b7ca8e"
+    },
+    {
+      "version": "0.2.2",
+      "original_deployment_shanghai": "20261210-231750",
+      "source_sha256": {
+        "app.py": "bda392fa87e911d777b9a3274163aad0d7953bde2f1bdcc63eee20ccc4b94f63",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "ef0fc95cd9779a26dbde007634f63226361d0f4a4f41701f583e1b2e4ea2a4e6",
+        "core.py": "0b8f54ff51a9dbfd432213814f9cfc26ee92852925520b33370a47065c8a3fcf",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "c2262a602f0734918ec72b0dd4b4347cecce247ec67cb74e0390d905a11c99a8",
+        "README.md": "fcb2649fe9b3e76306d47097679219923adec7e91bb4bfc3a3d1dcf558361ccd",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "d913bdd3fe1cda4f8bd8d0604c34e758c62261a691572486718cbc24006852f7",
+        "tests/ui_integration.py": "f98c946228ae0fb095c49f3183acc9e018bfb90d7907d7c1058c15d4b0662cab"
+      },
+      "exe_sha256": "dfc7584a586cac837f735888fcd224ac2c34a375c17da5a3ce332dc7f80a378d",
+      "historical_import": true,
+      "original_evidence": "password-update-0.2.2",
+      "historical_tests": {
+        "ui_checks": 65,
+        "exe_checks": 21
+      },
+      "git_commit": "4e8302393f3079bd91b6f8051ab8d06a94a65628"
+    },
+    {
+      "version": "0.2.3",
+      "original_deployment_shanghai": "20261210-234332",
+      "source_sha256": {
+        "app.py": "e2207ff57724bfb65a8b9a045d4a49cc545ac5069868cedacccb125dd4dc3247",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "a2465976728ccc1065933ea841b987a1f2ba588be7a4115f682ae0de503f5bbf",
+        "core.py": "7157552ae2ae84145604222737a7f75324966c6a4a65962bf92b06cebf428e1f",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "1635e01ddec862161847ac8d029ea8664608bd150754c566de4bbd763c2505e9",
+        "README.md": "3ccb29d65feb2ca0bcf634687b03dcf9969e7cd5106d93ab1670ad0b7595cc15",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "d913bdd3fe1cda4f8bd8d0604c34e758c62261a691572486718cbc24006852f7",
+        "tests/ui_integration.py": "d91cd71480eb3cae6378be4d248b980a35f817dfd71c709748fa44b70ad6e900"
+      },
+      "exe_sha256": "3d08c56793d3f3c9a95b96e07cf9985d169f605dd9e9e3fd861cb13b56348a99",
+      "historical_import": true,
+      "original_evidence": "save-confirmation-0.2.3",
+      "historical_tests": {
+        "ui_checks": 94,
+        "exe_checks": 22
+      },
+      "git_commit": "763135b0dee38028b4b7e24d2640484cdefda0b9"
+    },
+    {
+      "version": "0.2.4",
+      "original_deployment_shanghai": "20261211-000637",
+      "source_sha256": {
+        "app.py": "a5b3a80570ab26b6890c420ebf494f140003189fcda732c65280efc4230b7ff3",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "e81de6c8245bd8836566f1123c6d0b9d3793fc53520c3d5a95dfc312d517dc2b",
+        "core.py": "e6ddbb46c351c2b814b4a8dc60693a1807f321809e033a39979b764bdf79ecf2",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "bd0ae234e97b096deab5277ca79351314ca461d1332ab0ef463aa099602f9d0e",
+        "README.md": "420a684ee2c15be1765eba8d66c02b501598f49656c371ebc7ca5d9847cc4a2a",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "5d3cd81d03e7eae09b2597416e7cf2a8421f19e371a7f9c9e261ca60aa4489a8",
+        "tests/ui_integration.py": "d96c4a8edb21d57431cacfb254b43e2743009857a1cf933b5c00fd9a312e35e7"
+      },
+      "exe_sha256": "88ecc8587f388e4c521b0b896af29e3f2604b05baf30c5cfa75e26a6768e13e4",
+      "historical_import": true,
+      "original_evidence": "tray-warning-0.2.4",
+      "historical_tests": {
+        "ui_checks": 109,
+        "exe_checks": 27
+      },
+      "git_commit": "9e2b34cf8e700c086236efeb57214f97f1844e12"
+    },
+    {
+      "version": "0.2.5",
+      "original_deployment_shanghai": "20261211-002603",
+      "source_sha256": {
+        "app.py": "ba36d35781df43f1939cfe37da934c11c28e255056155636dd08ded6036351b2",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "e2f29cc95c94858e4fa7f90ddf5311ac60c85c50d174dff26eecadeddbef5460",
+        "core.py": "d54f608139ea9fcffa124548f7a66a6a7e376cea7ade4a9a262aa58228001970",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "bd0ae234e97b096deab5277ca79351314ca461d1332ab0ef463aa099602f9d0e",
+        "README.md": "2913ef2ad7ac1412bd3f59dd735d550bc849969f2bb03b41c583317aadf679ed",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+        "tests/ui_integration.py": "9f43728a29c37d9a1f114a56c6035ff581fe232bbe03a3cd615256354a5dbb36"
+      },
+      "exe_sha256": "35eac789d703b0adae976857bf60870b7a8e14e95745e3c58944da5f32cfe150",
+      "historical_import": true,
+      "original_evidence": "time-picker-release-0.2.5",
+      "historical_tests": {
+        "ui_checks": 134,
+        "exe_checks": 27
+      },
+      "git_commit": "d38f7a2007f0a95052fbb5e8ade5aeddcef1c3c7"
+    },
+    {
+      "version": "0.2.6",
+      "original_deployment_shanghai": "20261211-115937",
+      "source_sha256": {
+        "app.py": "eb62b5de8c52390025cb7d62d30ca9167e8d4e0f7dde5742bc701b11cc677cab",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "f4a366f393c594e8aac128fb7f68899b3577713df3588e030080b90c223a428c",
+        "core.py": "48c2552a939c8e762a8ce1cda833e894a85dc57bec2c36db856471434c4fb486",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+        "README.md": "6f3797240d3438649ec1c9479608f8123f29cf0d450730d667ab74b4b3f1be0f",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+        "tests/ui_integration.py": "be3bb4ca1bdaa2b35905462ddc3fe9d7690c9a6c4d59f7469873374e800f0323"
+      },
+      "exe_sha256": "37817c1140b18c23b6ebe53743d2cfe90bd0ddd77b4f07d5c7fda5b34d83940c",
+      "historical_import": true,
+      "original_evidence": "password-page-0.2.6",
+      "historical_tests": {
+        "ui_checks": 144,
+        "exe_checks": 30
+      },
+      "git_commit": "1989d671022d2a2b653ee635a3afd34facd8889a"
+    },
+    {
+      "version": "0.2.7",
+      "original_deployment_shanghai": "20261211-182745",
+      "source_sha256": {
+        "app.py": "1e9538e43385adfa90470f707577a5647c180f290a4dcb7a985adfb97660904f",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "f4a366f393c594e8aac128fb7f68899b3577713df3588e030080b90c223a428c",
+        "core.py": "48ed953b5b91e40b17ad8654a67b2f82009cc92406df5bf1277fe466ae298c60",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+        "README.md": "b1ec7f08f26c361be0d260475f05fb9957e0e659d0d82bc297e22f748cbd0948",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+        "tests/ui_integration.py": "88170b3a87fd844a59513292aa81457ce8f3414a0184becb585dca8ad568e11b"
+      },
+      "exe_sha256": "e46b518b0c004f6d37c3bd435201e88a9344dd05f86b8ffb78244fdb8026b1ea",
+      "historical_import": true,
+      "original_evidence": "ui-preview-0.2.7",
+      "historical_tests": {
+        "ui_checks": 185,
+        "exe_checks": 30
+      },
+      "git_commit": "755a4bfe9b1e6bdd48ad2b32549c1d0c9dc7e1e2"
+    },
+    {
+      "version": "0.2.8",
+      "original_deployment_shanghai": "2026-12-11T19:46:57+08:00",
+      "source_sha256": {
+        "app.py": "6c519b37fe143bb1d6fa0eed40d729dc92501633bd8fd236f8a913e7459920d2",
+        "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+        "checks.py": "f4a366f393c594e8aac128fb7f68899b3577713df3588e030080b90c223a428c",
+        "core.py": "c0e79e32a5a28f6e3aa3d408b474880ff001d7d7b6056dfb1e9c6896520ded90",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+        "README.md": "cabe9b808485b94ae61ce0c5e77163eb633b7509e7ccaf4bd05c1287d3fd7b39",
+        "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+        "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+        "tests/ui_integration.py": "31899cc4a889952b5e1e697b273b2258f63b6569a032715ceea62c0eb2fc107b"
+      },
+      "exe_sha256": "f3c09c34932b0de89f94d6ce97381839837f89e916c9a69bc18277f056d4efb0",
+      "historical_import": true,
+      "original_evidence": "visible-input-0.2.8",
+      "historical_tests": {
+        "ui_checks": 188,
+        "exe_checks": 30
+      },
+      "git_commit": "4fb69701c938c8c27d701f78db87e02b41d9cff7"
+    },
+    {
+      "version": "0.3.0",
+      "original_deployment_shanghai": "20261211-201511",
+      "source_sha256": {
+        "app.py": "220734f9e0e4e4e6207c4e92ecb320ad3364452a62e7ad51f33ebacae708c9ea",
+        "build.ps1": "c85258ab39aaebcfb0b2b0a1893ba7d8a2ae58a177bd1e3af408b4ddce199fd4",
+        "checks.py": "e860002eb8b633bf39e7cf6a96b361d11a9707355efbf928dab19061eb61821c",
+        "core.py": "4b9e150a9600f1eca16d4affb44f3739a7f38252819503d255480e2e592cfc57",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+        "README.md": "bba15c0ca2ffe9027802731b7dbf27cead852ee125f71b769f41dc38355cc565",
+        "THIRD_PARTY_NOTICES.txt": "1b2c40e2ad4129290fd95a2483a9da62626e94af82d2b4f5563ce692156e559b",
+        "TKTIMEPICKER_LICENSE.txt": "95312082aedf90d5cdb15ce5a7ffd0217d31ad6c4aafa42e8297aa2ce2f4c038",
+        "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+        "tests/ui_integration.py": "6dec396a6196385a7ff23333055e71a018838d4ab23efaee6163675af867c9b3"
+      },
+      "exe_sha256": "35d2a910560177ea05bf2ec0c9c4b9271ee6599a079b7a6dd8e0606727189a13",
+      "historical_import": true,
+      "original_evidence": "ui-upgrade-0.3.0",
+      "historical_tests": {
+        "ui_checks": 264,
+        "exe_checks": 33
+      },
+      "git_commit": "5c566c49a67baadc2b7ec1b78027f0d2328eeb24"
+    },
+    {
+      "version": "0.3.1",
+      "original_deployment_shanghai": "20261211-203153",
+      "source_sha256": {
+        "app.py": "c7bfd1af7fed0590b8a5ef15609d27417d154594c546d61415ec27f4cf0ae23c",
+        "build.ps1": "c85258ab39aaebcfb0b2b0a1893ba7d8a2ae58a177bd1e3af408b4ddce199fd4",
+        "checks.py": "e860002eb8b633bf39e7cf6a96b361d11a9707355efbf928dab19061eb61821c",
+        "core.py": "f7b1bd9f1a377e51abf067a85cd74be79974d4f8de0cafbeb1a85856cbed5ffc",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+        "README.md": "230e361953eb750b82292399c990848425929ddc9ba8c43eaefb9eba3ed58ba4",
+        "THIRD_PARTY_NOTICES.txt": "1b2c40e2ad4129290fd95a2483a9da62626e94af82d2b4f5563ce692156e559b",
+        "TKTIMEPICKER_LICENSE.txt": "95312082aedf90d5cdb15ce5a7ffd0217d31ad6c4aafa42e8297aa2ce2f4c038",
+        "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+        "tests/ui_integration.py": "37bf8e276d9837f964489d1f29394fef96dffc1e4c8c0c879b3239e25562a1b4"
+      },
+      "exe_sha256": "7c21efe1f3435e13c0de9a4e6d19922ee2d64ff73c965d9f267b96b7d7439daa",
+      "historical_import": true,
+      "original_evidence": "enable-confirm-0.3.1",
+      "historical_tests": {
+        "ui_checks": 314,
+        "exe_checks": 33
+      },
+      "git_commit": "51a94fa5ed52e93582ba8b4e74b366746c00eb43"
+    }
+  ]
+}
