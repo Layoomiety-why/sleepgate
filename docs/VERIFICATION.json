@@ -1,5 +1,5 @@
 {
-  "phase": "remote_releases_verified",
+  "phase": "completed",
   "policy_tests": {
     "passed": true,
     "tests": 28
@@ -28,5 +28,29 @@
   "verified_tags": 11,
   "published_releases": 11,
   "remote_package_downloads_verified": 11,
-  "latest_release": "0.3.1"
+  "latest_release": "0.3.1",
+  "timestamp_shanghai": "2026-12-11T21:23:54+08:00",
+  "source_and_installed_exe_unchanged": true,
+  "baseline_evidence_preserved": true,
+  "cleanup": {
+    "removed_directories": 26,
+    "removed_by_kind": {
+      "backup": 9,
+      "source_snapshot": 10,
+      "package": 7
+    },
+    "bytes_removed": 279049444,
+    "rollback_versions": [
+      "0.3.0",
+      "0.2.8"
+    ],
+    "local_package_versions": [
+      "0.2.0",
+      "0.2.8",
+      "0.3.0",
+      "0.3.1"
+    ],
+    "unverified_backups_preserved": 2,
+    "repeat_cleanup_candidates": 0
+  }
 }
