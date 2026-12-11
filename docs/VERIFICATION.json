@@ -1,155 +1,246 @@
 {
-  "phase": "completed",
-  "version": "0.3.2",
-  "timestamp_shanghai": "2026-12-11T22:09:07+08:00",
+  "phase": "deployed_retention_pending",
+  "version": "0.4.0",
+  "timestamp_shanghai": "2026-12-11T23:07:08+08:00",
   "policy_tests": {
     "passed": true,
-    "tests": 31
+    "tests": 37,
+    "stage": "implementation"
   },
-  "ui_tests": {
+  "headless_controller_tests": {
     "passed": true,
-    "checks": 315,
-    "safe_test": true,
+    "tests": 13,
+    "stage": "implementation"
+  },
+  "targeted_ui_tests": {
+    "passed": true,
+    "checks": 33,
+    "scales": [
+      100,
+      150,
+      200
+    ],
+    "separate_win32_desktop": true,
+    "input_desktop_unchanged": true,
     "screenshots_reviewed": true
   },
+  "full_ui_integration_executed": false,
   "packaged_self_checks": 35,
   "installed_self_checks": 35,
+  "local_release_package_self_checks": 35,
   "embedded_modules_match_tested_source": true,
   "application_rebuilt": true,
   "application_redeployed": true,
   "release": {
-    "version": "0.3.2",
-    "git_commit": "6782946775860b123e1baadb157a7ad26ab48af1",
-    "exe_sha256": "554281a8e1a716d10c970263325179b92ad702d2114aa13e531c7930f1e98add",
-    "zip_sha256": "7f9acf2c3c856cd646f0896ef16d67b468699d2047793341815efa2b593545ad",
+    "version": "0.4.0",
+    "git_commit": "55c322e70ee1bda1ad2887c37ae93aa44f36ce71",
+    "exe_sha256": "a2c88bd9c177c9ced4895dedd1ef4e1d0c8777864e665c62cd6922b06d5d0bc3",
+    "zip_sha256": "159b29e7e3750f4e631454624e8c38afb8f75bc27bd73961c1a6c7fc7d98b32b",
     "asset_names": [
-      "SleepGate-v0.3.2-windows.zip",
-      "SleepGate-v0.3.2-windows.zip.sha256"
+      "SleepGate-v0.4.0-windows.zip",
+      "SleepGate-v0.4.0-windows.zip.sha256"
     ],
-    "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.3.2",
-    "remote_download_verified": true,
+    "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.4.0",
+    "remote_assets_verified": true,
+    "remote_download_verified": false,
     "published": true,
     "self_check": {
       "passed": true,
       "checks": 35,
-      "version": "0.3.2"
+      "version": "0.4.0"
     },
-    "timestamp_shanghai": "2026-12-11T22:06:04+08:00"
+    "self_check_source": "local_package",
+    "timestamp_shanghai": "2026-12-11T23:03:15+08:00"
   },
-  "real_profile_modified": false,
-  "autostart_modified": false,
-  "installed_shortcut_single_instance_passed": true,
-  "installed_isolated_window_x_and_reopen_passed": true,
-  "actual_windows_reboot_tested": false,
-  "prior_version_management": {
+  "installation": {
+    "version": "0.4.0",
+    "passed": true,
+    "deployed": true,
+    "timestamp_shanghai": "2026-12-11T23:06:09+08:00",
+    "exe_sha256": "a2c88bd9c177c9ced4895dedd1ef4e1d0c8777864e665c62cd6922b06d5d0bc3",
+    "source_files_verified": 13,
+    "packaged_self_checks": 35,
+    "installed_self_checks": 35,
+    "targeted_ui_checks": 33,
+    "targeted_ui_scales": [
+      100,
+      150,
+      200
+    ],
+    "screenshots_reviewed": true,
+    "separate_desktop_verified": true,
+    "installed_single_instance_verified": true,
+    "real_profile_unchanged_during_deployment": true,
+    "autostart_unchanged_during_deployment": true,
+    "subsequent_profile_matches_predeployment": {
+      "state.json": true,
+      "config.json": false
+    },
+    "subsequent_profile_changes_preserved": true,
+    "restart_preserved_minimized_state": true,
+    "shortcut_restored": true,
+    "shortcut_target_verified": true,
+    "running_process_ids_at_deployment": [
+      8632,
+      8236
+    ],
+    "full_graphical_suite_rerun": false,
+    "real_tray_rerun": false,
+    "backup_directory": "F:\\Program Files\\SleepGate\\backups\\20261211-230151-before-0.4.0"
+  },
+  "prior_delivery_record": {
     "phase": "completed",
+    "version": "0.3.2",
+    "timestamp_shanghai": "2026-12-11T22:09:07+08:00",
     "policy_tests": {
       "passed": true,
-      "tests": 28
+      "tests": 31
     },
-    "retention_tests": {
+    "ui_tests": {
       "passed": true,
-      "tests": 30
+      "checks": 315,
+      "safe_test": true,
+      "screenshots_reviewed": true
     },
-    "historical_packages": 11,
-    "isolated_self_checks": {
-      "0.2.0": 15,
-      "0.2.1": 15,
-      "0.2.2": 21,
-      "0.2.3": 22,
-      "0.2.4": 27,
-      "0.2.5": 27,
-      "0.2.6": 30,
-      "0.2.7": 30,
-      "0.2.8": 30,
-      "0.3.0": 33,
-      "0.3.1": 33
-    },
-    "application_rebuilt": false,
-    "application_redeployed": false,
-    "private_repository": true,
-    "verified_tags": 11,
-    "published_releases": 11,
-    "remote_package_downloads_verified": 11,
-    "latest_release": "0.3.1",
-    "timestamp_shanghai": "2026-12-11T21:23:54+08:00",
-    "source_and_installed_exe_unchanged": true,
-    "baseline_evidence_preserved": true,
-    "cleanup": {
-      "removed_directories": 26,
-      "removed_by_kind": {
-        "backup": 9,
-        "source_snapshot": 10,
-        "package": 7
+    "packaged_self_checks": 35,
+    "installed_self_checks": 35,
+    "embedded_modules_match_tested_source": true,
+    "application_rebuilt": true,
+    "application_redeployed": true,
+    "release": {
+      "version": "0.3.2",
+      "git_commit": "6782946775860b123e1baadb157a7ad26ab48af1",
+      "exe_sha256": "554281a8e1a716d10c970263325179b92ad702d2114aa13e531c7930f1e98add",
+      "zip_sha256": "7f9acf2c3c856cd646f0896ef16d67b468699d2047793341815efa2b593545ad",
+      "asset_names": [
+        "SleepGate-v0.3.2-windows.zip",
+        "SleepGate-v0.3.2-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.3.2",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 35,
+        "version": "0.3.2"
       },
-      "bytes_removed": 279049444,
-      "rollback_versions": [
-        "0.3.0",
+      "timestamp_shanghai": "2026-12-11T22:06:04+08:00"
+    },
+    "real_profile_modified": false,
+    "autostart_modified": false,
+    "installed_shortcut_single_instance_passed": true,
+    "installed_isolated_window_x_and_reopen_passed": true,
+    "actual_windows_reboot_tested": false,
+    "prior_version_management": {
+      "phase": "completed",
+      "policy_tests": {
+        "passed": true,
+        "tests": 28
+      },
+      "retention_tests": {
+        "passed": true,
+        "tests": 30
+      },
+      "historical_packages": 11,
+      "isolated_self_checks": {
+        "0.2.0": 15,
+        "0.2.1": 15,
+        "0.2.2": 21,
+        "0.2.3": 22,
+        "0.2.4": 27,
+        "0.2.5": 27,
+        "0.2.6": 30,
+        "0.2.7": 30,
+        "0.2.8": 30,
+        "0.3.0": 33,
+        "0.3.1": 33
+      },
+      "application_rebuilt": false,
+      "application_redeployed": false,
+      "private_repository": true,
+      "verified_tags": 11,
+      "published_releases": 11,
+      "remote_package_downloads_verified": 11,
+      "latest_release": "0.3.1",
+      "timestamp_shanghai": "2026-12-11T21:23:54+08:00",
+      "source_and_installed_exe_unchanged": true,
+      "baseline_evidence_preserved": true,
+      "cleanup": {
+        "removed_directories": 26,
+        "removed_by_kind": {
+          "backup": 9,
+          "source_snapshot": 10,
+          "package": 7
+        },
+        "bytes_removed": 279049444,
+        "rollback_versions": [
+          "0.3.0",
+          "0.2.8"
+        ],
+        "local_package_versions": [
+          "0.2.0",
+          "0.2.8",
+          "0.3.0",
+          "0.3.1"
+        ],
+        "unverified_backups_preserved": 2,
+        "repeat_cleanup_candidates": 0
+      }
+    },
+    "cleanup": {
+      "removed_directories": 2,
+      "removed_by_kind": {
+        "backup": 1,
+        "package": 1
+      },
+      "removed_versions": [
         "0.2.8"
+      ],
+      "rollback_versions": [
+        "0.3.1",
+        "0.3.0"
       ],
       "local_package_versions": [
         "0.2.0",
-        "0.2.8",
         "0.3.0",
-        "0.3.1"
+        "0.3.1",
+        "0.3.2"
       ],
       "unverified_backups_preserved": 2,
       "repeat_cleanup_candidates": 0
+    },
+    "post_cleanup_source_and_install_hashes_match": true,
+    "development": {
+      "version": "0.4.0",
+      "phase": "source_implemented_graphical_acceptance_pending",
+      "timestamp_shanghai": "2026-12-11T22:42:25+08:00",
+      "policy_tests": {
+        "passed": true,
+        "tests": 37
+      },
+      "headless_controller_tests": {
+        "passed": true,
+        "tests": 13
+      },
+      "test_command": ".\\.venv\\Scripts\\python.exe -B -m unittest discover -s source\\tests -p test_*.py -v",
+      "syntax_checked_files": [
+        "source/app.py",
+        "source/core.py",
+        "source/checks.py",
+        "source/tests/test_policy.py",
+        "source/tests/test_app_headless.py",
+        "source/tests/ui_integration.py"
+      ],
+      "ui_tests_executed": false,
+      "screenshots_reviewed": false,
+      "graphical_acceptance": "pending_independent_desktop",
+      "application_rebuilt": false,
+      "release_published": false,
+      "application_redeployed": false,
+      "backups_cleaned": false,
+      "real_profile_modified": false,
+      "autostart_modified": false,
+      "last_deployed_version_from_prior_record": "0.3.2"
     }
-  },
-  "cleanup": {
-    "removed_directories": 2,
-    "removed_by_kind": {
-      "backup": 1,
-      "package": 1
-    },
-    "removed_versions": [
-      "0.2.8"
-    ],
-    "rollback_versions": [
-      "0.3.1",
-      "0.3.0"
-    ],
-    "local_package_versions": [
-      "0.2.0",
-      "0.3.0",
-      "0.3.1",
-      "0.3.2"
-    ],
-    "unverified_backups_preserved": 2,
-    "repeat_cleanup_candidates": 0
-  },
-  "post_cleanup_source_and_install_hashes_match": true,
-  "development": {
-    "version": "0.4.0",
-    "phase": "source_implemented_graphical_acceptance_pending",
-    "timestamp_shanghai": "2026-12-11T22:42:25+08:00",
-    "policy_tests": {
-      "passed": true,
-      "tests": 37
-    },
-    "headless_controller_tests": {
-      "passed": true,
-      "tests": 13
-    },
-    "test_command": ".\\.venv\\Scripts\\python.exe -B -m unittest discover -s source\\tests -p test_*.py -v",
-    "syntax_checked_files": [
-      "source/app.py",
-      "source/core.py",
-      "source/checks.py",
-      "source/tests/test_policy.py",
-      "source/tests/test_app_headless.py",
-      "source/tests/ui_integration.py"
-    ],
-    "ui_tests_executed": false,
-    "screenshots_reviewed": false,
-    "graphical_acceptance": "pending_independent_desktop",
-    "application_rebuilt": false,
-    "release_published": false,
-    "application_redeployed": false,
-    "backups_cleaned": false,
-    "real_profile_modified": false,
-    "autostart_modified": false,
-    "last_deployed_version_from_prior_record": "0.3.2"
   }
 }
