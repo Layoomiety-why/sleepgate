@@ -12,7 +12,7 @@ import sys
 import time
 import traceback
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox
 
 from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password
 from platform_windows import KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart
@@ -268,13 +268,13 @@ class App:
         controls = tk.Frame(security, bg=PAPER)
         controls.pack(fill='x', pady=self.px(13))
         ttk.Checkbutton(controls, text='显示口令', variable=self.show_password, command=self.toggle_password).pack(side='left')
-        ttk.Button(controls, text='生成 32 位复杂口令', style='Paper.Secondary.TButton', command=self.generate).pack(side='right')
+        ttk.Button(controls, text='生成 64 位随机口令', style='Paper.Secondary.TButton', command=self.generate).pack(side='right')
         self.label(security, '至少 16 位，包含字母、数字、符号中的两类；\n或使用至少 24 位的长口令。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((0, 15)))
         self.label(security, '建议把随机口令存在离床较远的位置。\n需要时可以取用，也让顺手解锁多一道门槛。', 10, INK, justify='left').pack(anchor='w', pady=self.px((0, 15)))
-        self.label(security, '只在本机保存加盐口令摘要，不保存明文。\n请自行保存口令：忘记后没有在线找回功能。', 9, MUTED, justify='left').pack(anchor='w')
+        self.label(security, '随机生成 64 位，混合大小写字母、数字和符号。\n忘记口令时可在此设置新口令，保存无需验证旧口令。\n本机仅保存加盐摘要，请自行妥善保存口令。', 9, MUTED, justify='left').pack(anchor='w')
 
         body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
-                '2. 右上角 X 和“退出程序”都会真正退出。若需继续定时\n   运行，请点“后台运行”收进托盘，任务栏不留窗口。\n\n'
+                '2. 保存设置和退出程序均无需验证当前口令。\n   若需继续定时运行，请点“后台运行”收进托盘。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
                 '4. 这是个人自律工具。Windows 安全界面、管理员结束\n   进程或修改系统时间，仍可能绕过限制。\n\n'
                 '5. 锁屏里保留“验证口令后停用”，用于持续处理急事。\n   临时放行次数按整段夜间计算，跨过午夜不会重置。')
@@ -318,19 +318,6 @@ class App:
         self.toggle_password()
         self.notice.configure(text='已生成口令。请先妥善保存，再点击“保存设置”。', fg=GREEN)
 
-    def ask_auth(self, title):
-        retry = self.engine.retry_seconds()
-        if retry > 0:
-            messagebox.showerror('稍后再试', f'连续尝试过多，请 {math.ceil(retry)} 秒后再试。', parent=self.root)
-            return False
-        value = simpledialog.askstring(title, '请输入当前应急口令：', show='•', parent=self.root)
-        if value is None:
-            return False
-        if not self.engine.authenticate(value):
-            messagebox.showerror('口令不正确', '口令不正确，设置未改变。', parent=self.root)
-            return False
-        return True
-
     def save(self):
         try:
             candidate = copy.deepcopy(self.engine.config)
@@ -347,8 +334,6 @@ class App:
                 raise ValueError('请输入新口令，或将两个口令框都留空。')
             from core import validate
             validate(candidate)
-            if self.engine.config['enabled'] and not self.ask_auth('修改计划需要口令'):
-                return
             previous = copy.deepcopy(self.engine.config)
             self.engine.save(candidate)
             try:
@@ -395,8 +380,6 @@ class App:
             self.root.after(150, self.poll_events)
 
     def quit(self):
-        if self.engine.config['enabled'] and not self.ask_auth('退出需要口令'):
-            return
         self.shutdown()
 
     def shutdown(self):

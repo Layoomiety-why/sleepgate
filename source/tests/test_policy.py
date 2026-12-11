@@ -1,6 +1,7 @@
 import copy
 from datetime import datetime, timedelta
 import json
+import string
 from pathlib import Path
 import sys
 import tempfile
@@ -81,7 +82,18 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(strong_password('1234567890'))
         self.assertFalse(strong_password('a' * 16))
         for _ in range(10):
-            self.assertTrue(strong_password(generate_password()))
+            value = generate_password()
+            self.assertTrue(strong_password(value))
+            self.assertEqual(len(value), 64)
+            for group in (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation):
+                self.assertTrue(any(char in group for char in value))
+            self.assertFalse(any(char.isspace() for char in value))
+
+    def test_generator_rejects_missing_character_groups(self):
+        complete = 'aA0!' * 16
+        with patch('core.secrets.choice', side_effect=list('a' * 64 + complete)) as choice:
+            self.assertEqual(generate_password(), complete)
+            self.assertEqual(choice.call_count, 128)
 
     def test_emergency_immediate_and_relock(self):
         self.assertTrue(self.engine.status()['blocked'])

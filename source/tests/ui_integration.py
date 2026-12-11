@@ -12,12 +12,12 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import App, setup_dpi
-from core import Engine
+from core import Engine, verify_password
 from platform_windows import KeyboardGuard, SingleInstance, monitors, position_overlay
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'ui-refresh-0.2.1'
+OUTPUT = BASE / 'verification' / 'password-update-0.2.2'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -104,13 +104,35 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.enabled.set(True)
         app.save()
         check('explicit_enable', engine.config['enabled'])
-        with patch.object(app, 'ask_auth', return_value=False), patch.object(app, 'shutdown') as shutdown:
+        with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
-            check('enabled_window_x_requires_password', shutdown.call_count == 0)
-        with patch.object(app, 'ask_auth', return_value=False):
-            app.start.set('22:00')
+            check('enabled_window_x_exits_without_password', shutdown.call_count == 1)
+            footer.winfo_children()[-1].invoke()
+            check('enabled_exit_button_exits_without_password', shutdown.call_count == 2)
+        with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
+            app.start.set('23:30')
             app.save()
-        check('denied_edit_does_not_mutate', engine.config['start'] == '23:00')
+            check('enabled_schedule_edit_without_password', engine.config['start'] == '23:30')
+            app.start.set('23:00')
+            app.generate()
+            generated = app.new_password.get()
+            check('generated_64_characters_in_both_fields', len(generated) == 64 and app.repeat_password.get() == generated)
+            check('generated_password_shown_for_saving', app.show_password.get() and app.password_entry.cget('show') == '')
+            app.save()
+            check('replace_password_while_enabled_without_old_password', engine.config['enabled'] and verify_password(generated, engine.config['password']))
+            check('old_password_no_longer_valid', not verify_password(TEST_PASSWORD, engine.config['password']))
+            reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
+            check('replacement_password_persisted', verify_password(generated, reopened.config['password']))
+            check('generated_plaintext_not_in_config', generated not in (Path(td) / 'config.json').read_text(encoding='utf-8'))
+            app.new_password.set(TEST_PASSWORD)
+            app.repeat_password.set(TEST_PASSWORD)
+            app.save()
+            app.enabled.set(False)
+            app.save()
+            check('disable_schedule_without_password', not engine.config['enabled'])
+            app.enabled.set(True)
+            app.save()
+            check('reenable_schedule_without_password', engine.config['enabled'])
         app.load_form()
         app.tick(schedule=False)
         capture(root, 'main-preview.png')
@@ -205,9 +227,12 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check('tray_open_restores_window', root.state() == 'normal')
         tray_thread = app.tray.thread
-        app.events.put('quit')
-        app.poll_events()
-        check('tray_exit_stops_process_ui', app.closing and not tray_thread.is_alive())
+        app.enabled.set(True)
+        app.save()
+        with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
+            app.events.put('quit')
+            app.poll_events()
+            check('enabled_tray_exit_without_password', app.closing and not tray_thread.is_alive())
     finally:
         app.shutdown()
 

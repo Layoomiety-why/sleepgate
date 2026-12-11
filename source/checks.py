@@ -2,10 +2,11 @@
 import copy
 from datetime import datetime, timedelta
 import json
+import string
 from pathlib import Path
 import tempfile
 
-from core import DEFAULTS, VERSION, Engine, atomic_json, hash_password, verify_password, window_for
+from core import DEFAULTS, VERSION, Engine, atomic_json, generate_password, hash_password, verify_password, window_for
 
 def run_checks(base_directory=None):
     results = []
@@ -20,6 +21,12 @@ def run_checks(base_directory=None):
                 raise AssertionError(name)
             results.append({'name': name, 'passed': True})
         try:
+            generated = generate_password()
+            check('generated_password_64_characters', len(generated) == 64)
+            for name, group in [('lowercase', string.ascii_lowercase), ('uppercase', string.ascii_uppercase),
+                                ('digits', string.digits), ('symbols', string.punctuation)]:
+                check('generated_password_has_' + name, any(char in group for char in generated))
+            check('generated_password_hash_roundtrip', verify_password(generated, hash_password(generated)))
             check('password_correct', verify_password(password, config['password']))
             check('password_wrong', not verify_password('wrong', config['password']))
             check('before_start', window_for(config, datetime(2026, 12, 10, 22, 59, 59)) is None)

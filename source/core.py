@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
     'days': list(range(7)), 'emergency_minutes': 15, 'max_emergencies': 1,
@@ -53,10 +53,12 @@ def strong_password(value):
     return (len(value) >= 16 and categories >= 2) or (len(value) >= 24 and bool(value.strip()))
 
 def generate_password():
-    alphabet = string.ascii_letters + string.digits + '-_!@#%+'
+    groups = (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation)
+    alphabet = ''.join(groups)
     while True:
-        value = ''.join(secrets.choice(alphabet) for _ in range(32))
-        if strong_password(value):
+        value = ''.join(secrets.choice(alphabet) for _ in range(64))
+        # Sample every position independently, rejecting strings missing a group.
+        if all(any(char in group for char in value) for group in groups):
             return value
 
 def hash_password(value):
