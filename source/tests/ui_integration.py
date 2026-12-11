@@ -11,13 +11,13 @@ from unittest.mock import patch
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import App, setup_dpi
+from app import App, SaveConfirmation, setup_dpi
 from core import Engine, verify_password
-from platform_windows import KeyboardGuard, SingleInstance, monitors, position_overlay
+from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, current_app_identity, monitors, position_overlay, set_app_identity, window_app_identity
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'password-update-0.2.2'
+OUTPUT = BASE / 'verification' / 'save-confirmation-0.2.3'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -56,7 +56,50 @@ def check_coverage(app, prefix, screens):
         check(prefix + '_client_fills_monitor_' + str(i),
               (win.winfo_rootx(), win.winfo_rooty(), win.winfo_width(), win.winfo_height()) == screen)
 
+def save(app, value=TEST_PASSWORD, cancel=False, exercise_rejections=False):
+    results = []
+    def respond():
+        dialogs = [w for w in app.root.winfo_children() if isinstance(w, SaveConfirmation)]
+        if len(dialogs) != 1:
+            raise AssertionError('Expected one save confirmation dialog')
+        dialog = dialogs[0]
+        if cancel:
+            if exercise_rejections:
+                dialog.entry.insert(0, value)
+                dialog.confirm()
+                check('save_without_backup_ack_stays_open', dialog.winfo_exists() and not dialog.result)
+                dialog.backed_up.set(True)
+                dialog.entry.delete(0, 'end')
+                dialog.entry.insert(0, 'wrong-confirmation')
+                dialog.confirm()
+                check('wrong_confirmation_stays_open', dialog.winfo_exists() and bool(dialog.error.cget('text')))
+                check('confirmation_accepts_paste_binding', bool(app.root.event_info('<<Paste>>')))
+                capture(dialog, 'save-confirmation-error-preview.png')
+            else:
+                capture(dialog, 'save-confirmation-preview.png')
+            app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
+        else:
+            dialog.backed_up.set(True)
+            dialog.entry.insert(0, value)
+            dialog.confirm()
+            if dialog.winfo_exists():
+                dialog.cancel()
+        results.append(dialog.result)
+    app.root.after(100, respond)
+    app.save()
+    check('save_dialog_cancelled' if cancel else 'save_dialog_confirmed', results == [not cancel])
+
+def wait_until(root, condition):
+    deadline = time.monotonic() + 3
+    while not condition() and time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.02)
+    root.update()
+    return condition()
+
 setup_dpi()
+set_app_identity()
+check('native_independent_taskbar_identity', current_app_identity() == APP_USER_MODEL_ID)
 (BASE / 'test-data').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
     clock = [datetime(2026, 12, 10, 22, 45)]
@@ -66,6 +109,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
     app = App(root, engine, safe_test=True)
     try:
         root.update()
+        check('native_window_taskbar_identity', app.taskbar_identity == APP_USER_MODEL_ID and window_app_identity(root) == APP_USER_MODEL_ID)
         check('first_launch_disabled', not engine.config['enabled'] and not app.lock_windows)
         check('footer_controls_visible', app.notice.winfo_rooty() + app.notice.winfo_height() < root.winfo_rooty() + root.winfo_height())
         footer = app.notice.master.winfo_children()[-1]
@@ -99,11 +143,22 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.new_password.set(TEST_PASSWORD)
         app.repeat_password.set(TEST_PASSWORD)
         app.autostart.set(False)
-        app.save()
+        with patch.object(engine, 'save', wraps=engine.save) as write:
+            save(app, cancel=True)
+            check('cancel_save_does_not_write_settings', write.call_count == 0 and not (Path(td) / 'config.json').exists())
+            before_state = dict(engine.state)
+            save(app, cancel=True, exercise_rejections=True)
+            check('rejected_confirmation_does_not_write_or_rate_limit', write.call_count == 0 and engine.state == before_state)
+        save(app)
         check('save_password_without_enabling', bool(engine.config['password']) and not engine.config['enabled'])
         app.enabled.set(True)
-        app.save()
+        save(app)
         check('explicit_enable', engine.config['enabled'])
+        saved_bytes = (Path(td) / 'config.json').read_bytes()
+        app.start.set('23:30')
+        save(app, cancel=True)
+        check('cancel_preserves_existing_saved_configuration', (Path(td) / 'config.json').read_bytes() == saved_bytes and engine.config['start'] == '23:00')
+        app.load_form()
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
             check('enabled_window_x_exits_without_password', shutdown.call_count == 1)
@@ -111,14 +166,14 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             check('enabled_exit_button_exits_without_password', shutdown.call_count == 2)
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
             app.start.set('23:30')
-            app.save()
-            check('enabled_schedule_edit_without_password', engine.config['start'] == '23:30')
+            save(app)
+            check('enabled_schedule_edit_after_confirmation', engine.config['start'] == '23:30')
             app.start.set('23:00')
             app.generate()
             generated = app.new_password.get()
             check('generated_64_characters_in_both_fields', len(generated) == 64 and app.repeat_password.get() == generated)
             check('generated_password_shown_for_saving', app.show_password.get() and app.password_entry.cget('show') == '')
-            app.save()
+            save(app, generated)
             check('replace_password_while_enabled_without_old_password', engine.config['enabled'] and verify_password(generated, engine.config['password']))
             check('old_password_no_longer_valid', not verify_password(TEST_PASSWORD, engine.config['password']))
             reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
@@ -126,20 +181,24 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             check('generated_plaintext_not_in_config', generated not in (Path(td) / 'config.json').read_text(encoding='utf-8'))
             app.new_password.set(TEST_PASSWORD)
             app.repeat_password.set(TEST_PASSWORD)
-            app.save()
+            save(app)
             app.enabled.set(False)
-            app.save()
-            check('disable_schedule_without_password', not engine.config['enabled'])
+            save(app)
+            check('disable_schedule_after_confirmation', not engine.config['enabled'])
             app.enabled.set(True)
-            app.save()
-            check('reenable_schedule_without_password', engine.config['enabled'])
+            save(app)
+            check('reenable_schedule_after_confirmation', engine.config['enabled'])
+            with patch.object(app, 'confirm_save', wraps=app.confirm_save) as confirmation:
+                save(app)
+                check('unchanged_settings_also_require_confirmation', confirmation.call_count == 1)
         app.load_form()
         app.tick(schedule=False)
         capture(root, 'main-preview.png')
-        clock[0] = datetime(2026, 12, 10, 23, 0)
-        app.tick(schedule=False)
+        root.iconify()
         root.update()
-        check('scheduled_overlay_created', len(app.lock_windows) == len(monitors()) and app._blocked)
+        check('window_is_really_minimized', root.state() == 'iconic')
+        clock[0] = datetime(2026, 12, 10, 23, 0)
+        check('minimized_timer_automatically_creates_lock', wait_until(root, lambda: len(app.lock_windows) == len(monitors()) and app._blocked))
         check_coverage(app, 'scheduled', monitors())
         entry = tk.Entry(root)
         entry.insert(0, 'incorrect')
@@ -218,17 +277,25 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         first.close()
         second.close()
         check('live_profile_untouched', not (Path(td).parent / 'config.json').exists())
+        clock[0] = datetime(2026, 12, 10, 22, 45)
+        app.enabled.set(True)
+        save(app)
         app.run_background()
         root.update()
         check('background_removes_taskbar_window', root.state() == 'withdrawn' and app.tray is not None)
         check('native_tray_icon_visible', app.tray.icon.visible)
+        clock[0] = datetime(2026, 12, 10, 23, 0)
+        check('tray_timer_automatically_creates_lock', wait_until(root, lambda: bool(app.lock_windows) and app._blocked))
+        check_coverage(app, 'tray_scheduled', monitors())
+        clock[0] = datetime(2026, 12, 11, 7, 0)
+        check('tray_timer_automatically_ends_lock', wait_until(root, lambda: not app.lock_windows and not app._blocked))
         app.events.put('open')
         app.poll_events()
         root.update()
         check('tray_open_restores_window', root.state() == 'normal')
         tray_thread = app.tray.thread
         app.enabled.set(True)
-        app.save()
+        save(app)
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
             app.events.put('quit')
             app.poll_events()
@@ -236,5 +303,5 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
     finally:
         app.shutdown()
 
-(OUTPUT / 'ui-verification.json').write_text(json.dumps({'passed': True, 'monitors': monitors(), 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
+(OUTPUT / 'ui-verification.json').write_text(json.dumps({'passed': True, 'app_user_model_id': current_app_identity(), 'monitors': monitors(), 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
 print(json.dumps({'passed': True, 'checks': len(report)}, ensure_ascii=False))

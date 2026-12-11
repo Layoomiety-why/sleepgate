@@ -14,8 +14,8 @@ import traceback
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password
-from platform_windows import KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart
+from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password, verify_password
+from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity
 
 BG = '#f2f5f3'
 PAPER = '#ffffff'
@@ -43,6 +43,95 @@ def default_directory():
 def format_duration(seconds):
     seconds = max(0, math.ceil(seconds))
     return f'{seconds // 60:02d}:{seconds % 60:02d}'
+
+
+class SaveConfirmation(tk.Toplevel):
+    """Check that the user can retrieve the password that will take effect."""
+    def __init__(self, parent, record, replacing, scale):
+        super().__init__(parent)
+        self.withdraw()
+        self.parent = parent
+        self.record = record
+        self.result = False
+        self.title('保存前确认')
+        self.transient(parent)
+        self.resizable(False, False)
+        self.configure(bg=BG)
+        self.protocol('WM_DELETE_WINDOW', self.cancel)
+        px = lambda value: round(value * scale)
+
+        def label(frame, text, size=10, color=INK, bg=PAPER, bold=False, **kw):
+            return tk.Label(frame, text=text, bg=bg, fg=color, font=(FONT, size, 'bold' if bold else 'normal'),
+                            justify='left', anchor='w', **kw)
+
+        header = tk.Frame(self, bg=BG)
+        header.pack(fill='x', padx=px(28), pady=(px(24), px(18)))
+        label(header, '保存之前，先留好口令', 18, bg=BG, bold=True).pack(anchor='w')
+        label(header, '先备份，再核对。确认后才会写入设置。', 10, MUTED, BG).pack(anchor='w', pady=(px(7), 0))
+        card = tk.Frame(self, bg=PAPER, padx=px(22), pady=px(20))
+        card.pack(fill='x', padx=px(28))
+        label(card, '01  把口令保存在其他地方', 11, GREEN, bold=True).pack(anchor='w')
+        label(card, '请先保存到手机、密码管理器或其他可找回的位置。\n软件只保存摘要，无法替你找回原文。',
+              9, MUTED).pack(anchor='w', pady=(px(8), px(10)))
+        self.backed_up = tk.BooleanVar(value=False)
+        ttk.Checkbutton(card, text='我已将本次口令保存到其他位置', variable=self.backed_up, cursor='hand2').pack(anchor='w')
+        tk.Frame(card, height=px(1), bg=PALE).pack(fill='x', pady=px(18))
+        label(card, '02  粘贴并核对本次口令', 11, GREEN, bold=True).pack(anchor='w')
+        explanation = '你正在设置新口令，请粘贴本次的新口令。' if replacing else '本次沿用已有口令，请从你的备份中复制后粘贴。'
+        label(card, explanation, 9, MUTED).pack(anchor='w', pady=(px(8), px(10)))
+        self.entry = ttk.Entry(card, show='•', font=(FONT, 11), width=48)
+        self.entry.pack(fill='x')
+        options = tk.Frame(card, bg=PAPER)
+        options.pack(fill='x', pady=(px(8), 0))
+        self.visible = tk.BooleanVar(value=False)
+        ttk.Checkbutton(options, text='显示口令', variable=self.visible, cursor='hand2',
+                        command=lambda: self.entry.configure(show='' if self.visible.get() else '•')).pack(side='left')
+        label(options, '支持 Ctrl+V 粘贴', 9, MUTED).pack(side='right')
+        self.error = label(card, '', 9, '#a34435', height=2, wraplength=px(430))
+        self.error.pack(fill='x', pady=(px(8), 0))
+        actions = tk.Frame(self, bg=BG)
+        actions.pack(fill='x', padx=px(28), pady=px(20))
+        self.confirm_button = ttk.Button(actions, text='核对并保存', style='Primary.TButton', cursor='hand2', command=self.confirm)
+        self.confirm_button.pack(side='right')
+        ttk.Button(actions, text='取消', style='Secondary.TButton', cursor='hand2', command=self.cancel).pack(side='right', padx=px(10))
+        self.bind('<Escape>', lambda event: self.cancel())
+        self.bind('<Return>', lambda event: self.confirm())
+        self.update_idletasks()
+        width, height = self.winfo_reqwidth(), self.winfo_reqheight()
+        _, (left, top, available_width, available_height) = desktop_layout()
+        x = max(left, min(parent.winfo_rootx() + (parent.winfo_width() - width) // 2, left + available_width - width))
+        y = max(top, min(parent.winfo_rooty() + (parent.winfo_height() - height) // 2, top + available_height - height))
+        self.geometry(f'{width}x{height}{x:+d}{y:+d}')
+
+    def show(self):
+        self.deiconify()
+        self.wait_visibility()
+        self.grab_set()
+        self.entry.focus_set()
+        self.wait_window()
+        return self.result
+
+    def confirm(self):
+        if not self.backed_up.get():
+            self.error.configure(text='请先把口令保存在其他位置，并勾选备份确认。')
+            return
+        if not verify_password(self.entry.get(), self.record):
+            self.error.configure(text='口令核对不一致，请从备份中重新粘贴。设置尚未保存。')
+            self.entry.focus_set()
+            self.entry.selection_range(0, 'end')
+            return
+        self.finish(True)
+
+    def cancel(self):
+        self.finish(False)
+
+    def finish(self, result):
+        self.result = result
+        self.entry.delete(0, 'end')
+        self.record = None
+        self.grab_release()
+        self.destroy()
+
 
 class App:
     def __init__(self, root, engine, background=False, safe_test=False, reopen_event=None):
@@ -87,6 +176,7 @@ class App:
         self.configure_styles()
         self.build()
         self.load_form()
+        self.taskbar_identity = window_app_identity(root, APP_USER_MODEL_ID)
         if background:
             root.after(100, self.run_background)
         root.after(300, self.tick)
@@ -271,10 +361,10 @@ class App:
         ttk.Button(controls, text='生成 64 位随机口令', style='Paper.Secondary.TButton', command=self.generate).pack(side='right')
         self.label(security, '至少 16 位，包含字母、数字、符号中的两类；\n或使用至少 24 位的长口令。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((0, 15)))
         self.label(security, '建议把随机口令存在离床较远的位置。\n需要时可以取用，也让顺手解锁多一道门槛。', 10, INK, justify='left').pack(anchor='w', pady=self.px((0, 15)))
-        self.label(security, '随机生成 64 位，混合大小写字母、数字和符号。\n忘记口令时可在此设置新口令，保存无需验证旧口令。\n本机仅保存加盐摘要，请自行妥善保存口令。', 9, MUTED, justify='left').pack(anchor='w')
+        self.label(security, '随机生成 64 位，混合大小写字母、数字和符号。\n每次保存前需确认已备份，并核对本次生效的口令。\n忘记旧口令可设置新口令，本机仅保存加盐摘要。', 9, MUTED, justify='left').pack(anchor='w')
 
         body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
-                '2. 保存设置和退出程序均无需验证当前口令。\n   若需继续定时运行，请点“后台运行”收进托盘。\n\n'
+                '2. 保存前请备份并核对即将生效的口令，支持粘贴。\n   最小化或收进托盘后，到点仍会自动限制。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
                 '4. 这是个人自律工具。Windows 安全界面、管理员结束\n   进程或修改系统时间，仍可能绕过限制。\n\n'
                 '5. 锁屏里保留“验证口令后停用”，用于持续处理急事。\n   临时放行次数按整段夜间计算，跨过午夜不会重置。')
@@ -334,6 +424,11 @@ class App:
                 raise ValueError('请输入新口令，或将两个口令框都留空。')
             from core import validate
             validate(candidate)
+            if not candidate.get('password'):
+                raise ValueError('请先在“应急口令”设置口令，再确认备份并保存。')
+            if not self.confirm_save(candidate):
+                self.notice.configure(text='已取消保存，当前设置未改变。', fg=MUTED)
+                return
             previous = copy.deepcopy(self.engine.config)
             self.engine.save(candidate)
             try:
@@ -349,6 +444,9 @@ class App:
             self.tick(schedule=False)
         except (ValueError, OSError) as e:
             self.notice.configure(text=str(e), fg='#a34435')
+
+    def confirm_save(self, candidate):
+        return SaveConfirmation(self.root, candidate['password'], bool(self.new_password.get()), self.ui_scale).show()
 
     def run_background(self):
         try:
@@ -589,6 +687,7 @@ def main():
         args.diagnose.parent.mkdir(parents=True, exist_ok=True)
         args.diagnose.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         return 0 if report['passed'] else 1
+    set_app_identity()
     root = tk.Tk()
     root.withdraw()
     try:

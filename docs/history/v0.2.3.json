@@ -1,0 +1,24 @@
+{
+  "version": "0.2.3",
+  "original_deployment_shanghai": "20261210-234332",
+  "source_sha256": {
+    "app.py": "e2207ff57724bfb65a8b9a045d4a49cc545ac5069868cedacccb125dd4dc3247",
+    "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+    "checks.py": "a2465976728ccc1065933ea841b987a1f2ba588be7a4115f682ae0de503f5bbf",
+    "core.py": "7157552ae2ae84145604222737a7f75324966c6a4a65962bf92b06cebf428e1f",
+    "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+    "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+    "platform_windows.py": "1635e01ddec862161847ac8d029ea8664608bd150754c566de4bbd763c2505e9",
+    "README.md": "3ccb29d65feb2ca0bcf634687b03dcf9969e7cd5106d93ab1670ad0b7595cc15",
+    "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+    "tests/test_policy.py": "d913bdd3fe1cda4f8bd8d0604c34e758c62261a691572486718cbc24006852f7",
+    "tests/ui_integration.py": "d91cd71480eb3cae6378be4d248b980a35f817dfd71c709748fa44b70ad6e900"
+  },
+  "exe_sha256": "3d08c56793d3f3c9a95b96e07cf9985d169f605dd9e9e3fd861cb13b56348a99",
+  "historical_import": true,
+  "original_evidence": "save-confirmation-0.2.3",
+  "historical_tests": {
+    "ui_checks": 94,
+    "exe_checks": 22
+  }
+}

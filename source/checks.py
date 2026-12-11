@@ -21,6 +21,9 @@ def run_checks(base_directory=None):
                 raise AssertionError(name)
             results.append({'name': name, 'passed': True})
         try:
+            from platform_windows import APP_USER_MODEL_ID, current_app_identity, set_app_identity
+            set_app_identity()
+            check('independent_taskbar_identity', current_app_identity() == APP_USER_MODEL_ID)
             generated = generate_password()
             check('generated_password_64_characters', len(generated) == 64)
             for name, group in [('lowercase', string.ascii_lowercase), ('uppercase', string.ascii_uppercase),

@@ -4,6 +4,98 @@ from ctypes import wintypes
 import os
 import sys
 import threading
+import uuid
+
+APP_USER_MODEL_ID = 'SleepGate.Desktop'
+
+
+def set_app_identity():
+    """Give our windows a taskbar group independent of the launching process."""
+    api = ctypes.windll.shell32
+    api.SetCurrentProcessExplicitAppUserModelID.argtypes = [wintypes.LPCWSTR]
+    api.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+    result = api.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+    if result < 0:
+        raise OSError(result, '无法设置 SleepGate 独立任务栏标识')
+
+
+def current_app_identity():
+    api = ctypes.windll.shell32
+    value = ctypes.c_wchar_p()
+    api.GetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.POINTER(ctypes.c_wchar_p)]
+    api.GetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+    result = api.GetCurrentProcessExplicitAppUserModelID(ctypes.byref(value))
+    if result < 0:
+        raise OSError(result, '无法读取任务栏标识')
+    try:
+        return value.value
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        ctypes.windll.ole32.CoTaskMemFree(ctypes.cast(value, ctypes.c_void_p))
+
+
+class _Guid(ctypes.Structure):
+    _fields_ = [('a', wintypes.DWORD), ('b', wintypes.WORD), ('c', wintypes.WORD), ('d', wintypes.BYTE * 8)]
+
+
+class _PropertyKey(ctypes.Structure):
+    _fields_ = [('fmtid', _Guid), ('pid', wintypes.DWORD)]
+
+
+class _VariantValue(ctypes.Union):
+    _fields_ = [('text', ctypes.c_wchar_p), ('padding', ctypes.c_void_p * 2)]
+
+
+class _PropVariant(ctypes.Structure):
+    _fields_ = [('vt', wintypes.WORD), ('r1', wintypes.WORD), ('r2', wintypes.WORD),
+                ('r3', wintypes.WORD), ('value', _VariantValue)]
+
+
+def window_app_identity(window, value=None):
+    """Set/read the window's explicit ID, which takes precedence over its host."""
+    window.update_idletasks()
+    api = ctypes.windll.user32
+    api.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    api.GetAncestor.restype = wintypes.HWND
+    hwnd = api.GetAncestor(window.winfo_id(), 2)
+    guid = lambda text: _Guid.from_buffer_copy(uuid.UUID(text).bytes_le)
+    key = _PropertyKey(guid('9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3'), 5)
+    iid = guid('886d8eeb-8cf2-4446-8d02-cdba1dbdcf99')
+    ole = ctypes.windll.ole32
+    ole.CoInitialize.argtypes = [ctypes.c_void_p]
+    ole.CoInitialize.restype = ctypes.c_long
+    initialized = ole.CoInitialize(None) in (0, 1)
+    store = ctypes.c_void_p()
+    release = None
+    result = _PropVariant()
+    try:
+        shell = ctypes.windll.shell32
+        shell.SHGetPropertyStoreForWindow.argtypes = [wintypes.HWND, ctypes.POINTER(_Guid), ctypes.POINTER(ctypes.c_void_p)]
+        shell.SHGetPropertyStoreForWindow.restype = ctypes.c_long
+        def checked(hr):
+            if hr < 0:
+                raise OSError(hr, '无法设置或读取窗口的独立任务栏标识')
+        checked(shell.SHGetPropertyStoreForWindow(hwnd, ctypes.byref(iid), ctypes.byref(store)))
+        table = ctypes.cast(store, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        release = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(table[2])
+        if value is not None:
+            variant = _PropVariant()
+            variant.vt = 31  # VT_LPWSTR; SetValue copies this Python-owned string.
+            variant.value.text = value
+            setter = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PropertyKey), ctypes.POINTER(_PropVariant))(table[6])
+            checked(setter(store, ctypes.byref(key), ctypes.byref(variant)))
+            commit = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(table[7])
+            checked(commit(store))
+        getter = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PropertyKey), ctypes.POINTER(_PropVariant))(table[5])
+        checked(getter(store, ctypes.byref(key), ctypes.byref(result)))
+        return result.value.text if result.vt == 31 else None
+    finally:
+        ole.PropVariantClear.argtypes = [ctypes.POINTER(_PropVariant)]
+        ole.PropVariantClear(ctypes.byref(result))
+        if release is not None:
+            release(store)
+        if initialized:
+            ole.CoUninitialize()
 
 
 def desktop_layout():
