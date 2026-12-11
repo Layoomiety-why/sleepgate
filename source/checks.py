@@ -6,7 +6,7 @@ import string
 from pathlib import Path
 import tempfile
 
-from core import DEFAULTS, VERSION, Engine, atomic_json, generate_password, hash_password, verify_password, window_for
+from core import DEFAULTS, VERSION, Engine, atomic_json, generate_password, hash_password, verify_password, window_for, next_start
 
 def run_checks(base_directory=None):
     results = []
@@ -32,6 +32,10 @@ def run_checks(base_directory=None):
             check('generated_password_hash_roundtrip', verify_password(generated, hash_password(generated)))
             check('password_correct', verify_password(password, config['password']))
             check('password_wrong', not verify_password('wrong', config['password']))
+            check('upcoming_start_five_minutes', next_start(config, datetime(2026, 12, 10, 22, 55)) == datetime(2026, 12, 10, 23))
+            midnight = copy.deepcopy(config)
+            midnight['start'] = '00:02'
+            check('upcoming_start_across_midnight', next_start(midnight, datetime(2026, 12, 10, 23, 57)) == datetime(2026, 12, 11, 0, 2))
             check('before_start', window_for(config, datetime(2026, 12, 10, 22, 59, 59)) is None)
             check('at_start', window_for(config, datetime(2026, 12, 10, 23, 0)) is not None)
             check('after_midnight', window_for(config, datetime(2026, 12, 11, 0, 1)) is not None)
@@ -61,6 +65,14 @@ def run_checks(base_directory=None):
             clock[0] = datetime(2026, 12, 11, 23, 5)
             check('new_night_resets_quota', engine.status()['used'] == 0)
             check('no_plaintext_password', password not in (Path(td) / 'config.json').read_text(encoding='utf-8'))
+            expected = copy.deepcopy(engine.config)
+            state_bytes = (Path(td) / 'state.json').read_bytes()
+            engine.disable()
+            expected['enabled'] = False
+            check('explicit_disable_preserves_saved_plan', engine.config == expected)
+            check('explicit_disable_preserves_emergency_state', (Path(td) / 'state.json').read_bytes() == state_bytes)
+            reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
+            check('reopen_after_explicit_exit_stays_disabled', not reopened.config['enabled'] and not reopened.status()['blocked'])
         except Exception as exc:
             results.append({'name': 'failure', 'passed': False, 'error': str(exc)})
     return {'product': 'SleepGate', 'version': VERSION, 'passed': all(r['passed'] for r in results), 'checks': results}

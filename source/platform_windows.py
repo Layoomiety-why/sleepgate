@@ -120,7 +120,7 @@ class TrayIcon:
         self.error = None
         self.icon = pystray.Icon('SleepGate', Image.open(image_path), '早睡锁 SleepGate · 后台运行', menu=pystray.Menu(
             pystray.MenuItem('打开设置', lambda icon, item: events.put('open'), default=True),
-            pystray.MenuItem('退出程序', lambda icon, item: events.put('quit'))))
+            pystray.MenuItem('退出并停用定时限制', lambda icon, item: events.put('quit'))))
         def setup(icon):
             icon.visible = True
             self.ready.set()

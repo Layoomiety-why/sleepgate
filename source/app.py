@@ -14,7 +14,7 @@ import traceback
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password, verify_password
+from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password, verify_password, next_start
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity
 
 BG = '#f2f5f3'
@@ -152,6 +152,9 @@ class App:
         self.preview_deadline = 0
         self._blocked = False
         self._last_warning = None
+        self.warning_window = None
+        self.warning_start = None
+        self.warning_countdown = None
         self.guard = KeyboardGuard(lambda: self._blocked and self.engine.config['keyboard_guard'] and not self.safe_test)
         self.guard_error = None
         self.last_exception = None
@@ -171,7 +174,7 @@ class App:
         icon_path = Path(__file__).with_name('icon.ico')
         if icon_path.exists():
             root.iconbitmap(default=str(icon_path))
-        root.protocol('WM_DELETE_WINDOW', self.quit)
+        root.protocol('WM_DELETE_WINDOW', self.run_background)
         root.report_callback_exception = self.callback_error
         self.configure_styles()
         self.build()
@@ -366,8 +369,8 @@ class App:
         body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
                 '2. 保存前请备份并核对即将生效的口令，支持粘贴。\n   最小化或收进托盘后，到点仍会自动限制。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
-                '4. 这是个人自律工具。Windows 安全界面、管理员结束\n   进程或修改系统时间，仍可能绕过限制。\n\n'
-                '5. 锁屏里保留“验证口令后停用”，用于持续处理急事。\n   临时放行次数按整段夜间计算，跨过午夜不会重置。')
+                '4. 点 X 只收进托盘。需退出时，右键托盘月亮图标选择\n   “退出并停用定时限制”；下次需手动重新启用。\n\n'
+                '5. 到点前五分钟会弹出提醒，请尽快保存工作并收尾。\n   退出保留时间计划、口令和整晚应急记录。')
         self.label(about, body, 10, INK, justify='left').pack(anchor='w')
         self.label(about, '数据位置：' + str(self.engine.directory), 9, MUTED, wraplength=580, justify='left').pack(anchor='w', pady=self.px((20, 0)))
 
@@ -378,7 +381,6 @@ class App:
         ttk.Button(actions, text='保存设置', style='Primary.TButton', command=self.save).pack(side='left')
         ttk.Button(actions, text='预览锁屏 · 20 秒', style='Secondary.TButton', command=self.start_preview).pack(side='left', padx=self.px(12))
         ttk.Button(actions, text='后台运行', style='Secondary.TButton', command=self.run_background).pack(side='left')
-        ttk.Button(actions, text='退出程序', style='Secondary.TButton', command=self.quit).pack(side='right')
         # Reserve footer space before the expanding page, including on smaller displays.
         actions.pack_configure(side='bottom', before=book)
         self.notice.pack_configure(side='bottom', before=book)
@@ -472,25 +474,84 @@ class App:
             if event == 'open':
                 self.restore()
             elif event == 'quit':
-                self.restore()
                 self.quit()
         if not self.closing:
             self.root.after(150, self.poll_events)
 
     def quit(self):
+        try:
+            self.engine.disable()
+        except (ValueError, OSError) as e:
+            self.restore()
+            self.notice.configure(text='无法停用定时限制，程序仍在运行：' + str(e), fg='#a34435')
+            return False
         self.shutdown()
+        return True
 
     def shutdown(self):
         if self.closing:
             return
         self.closing = True
         self._blocked = False
+        self.hide_warning()
         self.guard.close()
         if self.tray is not None:
             self.tray.close()
             self.tray = None
         self.hide_lock()
         self.root.destroy()
+
+    def show_warning(self, start):
+        win = tk.Toplevel(self.root)
+        win.withdraw()
+        self.warning_window = win
+        self.warning_start = start
+        win.title('早睡锁 · 休息前提醒')
+        win.configure(bg=BG)
+        win.resizable(False, False)
+        win.protocol('WM_DELETE_WINDOW', self.hide_warning)
+        win.bind('<Escape>', lambda event: self.hide_warning())
+        header = tk.Frame(win, bg=BG)
+        header.pack(fill='x', padx=self.px(28), pady=self.px((25, 18)))
+        self.label(header, 'S L E E P G A T E', 9, GREEN, BG).pack(anchor='w')
+        self.label(header, '该给今天收个尾了。', 20, INK, BG, True).pack(anchor='w', pady=self.px((9, 0)))
+        card = tk.Frame(win, bg=PAPER, padx=self.px(24), pady=self.px(20))
+        card.pack(fill='x', padx=self.px(28))
+        self.warning_countdown = self.label(card, format_duration((start - self.engine.now()).total_seconds()), 34, GREEN, bold=True)
+        self.warning_countdown.pack(anchor='w')
+        prefix = '次日 ' if start.date() != self.engine.now().date() else ''
+        self.label(card, f'距离 {prefix}{start:%H:%M} 开始限制', 10, MUTED).pack(anchor='w', pady=self.px((0, 16)))
+        self.label(card, '请尽快结束手头的事情，保存好文件，\n准备关掉屏幕、安心休息。', 11, INK, justify='left').pack(anchor='w')
+        self.label(win, '关闭提醒不会取消定时限制。', 9, MUTED, BG).pack(anchor='w', padx=self.px(28), pady=self.px((16, 10)))
+        ttk.Button(win, text='知道了，继续收尾', style='Primary.TButton', cursor='hand2', command=self.hide_warning).pack(fill='x', padx=self.px(28), pady=self.px((0, 23)))
+        win.update_idletasks()
+        width, height = win.winfo_reqwidth(), win.winfo_reqheight()
+        _, (left, top, available_width, available_height) = desktop_layout()
+        win.geometry(f'{width}x{height}+{left + (available_width - width)//2}+{top + (available_height - height)//2}')
+        window_app_identity(win, APP_USER_MODEL_ID)
+        win.attributes('-topmost', True)
+        win.deiconify()
+        win.lift()
+
+    def hide_warning(self):
+        if self.warning_window is not None:
+            self.warning_window.destroy()
+        self.warning_window = None
+        self.warning_start = None
+        self.warning_countdown = None
+
+    def update_warning(self):
+        now = self.engine.now()
+        start = next_start(self.engine.config, now)
+        seconds = (start - now).total_seconds() if start is not None else 0
+        due = 0 < seconds <= 300 and not self.lock_windows and not self._blocked
+        if self.warning_window is not None and (not due or self.warning_start != start):
+            self.hide_warning()
+        if due and start != self._last_warning and self.root.grab_current() is None:
+            self.show_warning(start)
+            self._last_warning = start
+        if self.warning_countdown is not None:
+            self.warning_countdown.configure(text=format_duration(seconds))
 
     def start_preview(self):
         if self.lock_windows:
@@ -620,6 +681,7 @@ class App:
             state = self.engine.status()
             self._blocked = state['blocked']
             c = self.engine.config
+            self.update_warning()
             self.sidebar_time.configure(text=c['start'])
             suffix = '次日 ' if c['end'] < c['start'] else ''
             self.sidebar_end.configure(text='至' + suffix + c['end'])

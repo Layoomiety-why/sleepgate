@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.2.3'
+VERSION = '0.2.4'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
     'days': list(range(7)), 'emergency_minutes': 15, 'max_emergencies': 1,
@@ -94,6 +94,20 @@ def window_for(config, now):
             return start, end
     return None
 
+def next_start(config, now):
+    """Return the next selected start strictly after now, including next week."""
+    if not config['enabled']:
+        return None
+    start_min = minutes(config['start'])
+    for ahead in range(8):
+        day = now.date() + timedelta(days=ahead)
+        if day.weekday() in config['days']:
+            start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=start_min)
+            if start > now:
+                return start
+    return None
+
+
 def atomic_json(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +154,13 @@ class Engine:
 
     def save_state(self):
         atomic_json(self.directory / 'state.json', self.state)
+
+    def disable(self):
+        """Explicit tray exit stops the schedule but retains the plan and quota."""
+        if self.config['enabled']:
+            candidate = copy.deepcopy(self.config)
+            candidate['enabled'] = False
+            self.save(candidate)
 
     def status(self):
         now = self.now()

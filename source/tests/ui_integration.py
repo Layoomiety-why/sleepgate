@@ -17,7 +17,7 @@ from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, c
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'save-confirmation-0.2.3'
+OUTPUT = BASE / 'verification' / 'tray-warning-0.2.4'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -137,9 +137,15 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         days[0].event_generate('<<Invoke>>')
         root.update()
         check('weekday_keyboard_activation_toggles_on', app.days[0].get())
-        with patch.object(app, 'shutdown') as shutdown:
+        check('main_window_has_no_exit_button', all('退出' not in child.cget('text') for child in footer.winfo_children()))
+        with patch('app.TrayIcon', side_effect=RuntimeError('test tray failure')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
-            check('window_x_really_exits_when_disabled', shutdown.call_count == 1)
+            root.update()
+            check('tray_failure_keeps_window_visible', root.state() == 'normal' and shutdown.call_count == 0 and '无法进入后台' in app.notice.cget('text'))
+        root.tk.call(root.protocol('WM_DELETE_WINDOW'))
+        root.update()
+        check('window_x_hides_to_visible_tray', root.state() == 'withdrawn' and app.tray is not None and app.tray.icon.visible and not app.closing)
+        app.restore()
         app.new_password.set(TEST_PASSWORD)
         app.repeat_password.set(TEST_PASSWORD)
         app.autostart.set(False)
@@ -161,9 +167,9 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.load_form()
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
-            check('enabled_window_x_exits_without_password', shutdown.call_count == 1)
-            footer.winfo_children()[-1].invoke()
-            check('enabled_exit_button_exits_without_password', shutdown.call_count == 2)
+            root.update()
+            check('enabled_window_x_keeps_schedule_and_process', root.state() == 'withdrawn' and engine.config['enabled'] and shutdown.call_count == 0)
+            app.restore()
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
             app.start.set('23:30')
             save(app)
@@ -194,9 +200,24 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.load_form()
         app.tick(schedule=False)
         capture(root, 'main-preview.png')
+        clock[0] = datetime(2026, 12, 10, 22, 54, 59)
+        app.tick(schedule=False)
+        check('no_warning_before_five_minute_threshold', app.warning_window is None)
         root.iconify()
         root.update()
         check('window_is_really_minimized', root.state() == 'iconic')
+        clock[0] = datetime(2026, 12, 10, 22, 55)
+        check('minimized_timer_shows_five_minute_warning', wait_until(root, lambda: app.warning_window is not None and app.warning_window.winfo_viewable()))
+        check('warning_does_not_restore_main_window', root.state() == 'iconic')
+        check('warning_starts_at_five_minutes', app.warning_countdown.cget('text') == '05:00')
+        capture(app.warning_window, 'five-minute-reminder-preview.png')
+        warning = app.warning_window
+        clock[0] += timedelta(seconds=1)
+        app.tick(schedule=False)
+        check('warning_countdown_updates_without_duplicate', app.warning_window is warning and app.warning_countdown.cget('text') == '04:59')
+        root.tk.call(warning.protocol('WM_DELETE_WINDOW'))
+        app.tick(schedule=False)
+        check('dismissed_warning_does_not_repeat_or_disable', app.warning_window is None and engine.config['enabled'])
         clock[0] = datetime(2026, 12, 10, 23, 0)
         check('minimized_timer_automatically_creates_lock', wait_until(root, lambda: len(app.lock_windows) == len(monitors()) and app._blocked))
         check_coverage(app, 'scheduled', monitors())
@@ -217,6 +238,9 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         entry.insert(0, TEST_PASSWORD)
         app.disable_from_lock(entry)
         check('verified_admin_stop', not engine.config['enabled'] and not app.lock_windows)
+        clock[0] = datetime(2026, 12, 10, 22, 55)
+        app.tick(schedule=False)
+        check('disabled_schedule_never_warns', app.warning_window is None)
         app.start_preview()
         root.update()
         check_coverage(app, 'preview', monitors())
@@ -277,17 +301,21 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         first.close()
         second.close()
         check('live_profile_untouched', not (Path(td).parent / 'config.json').exists())
-        clock[0] = datetime(2026, 12, 10, 22, 45)
+        clock[0] = datetime(2026, 12, 11, 22, 45)
         app.enabled.set(True)
         save(app)
         app.run_background()
         root.update()
         check('background_removes_taskbar_window', root.state() == 'withdrawn' and app.tray is not None)
         check('native_tray_icon_visible', app.tray.icon.visible)
-        clock[0] = datetime(2026, 12, 10, 23, 0)
+        clock[0] = datetime(2026, 12, 11, 22, 55)
+        check('tray_timer_shows_next_night_warning', wait_until(root, lambda: app.warning_window is not None and app.warning_window.winfo_viewable()))
+        check('warning_keeps_main_window_in_tray', root.state() == 'withdrawn')
+        clock[0] = datetime(2026, 12, 11, 23, 0)
         check('tray_timer_automatically_creates_lock', wait_until(root, lambda: bool(app.lock_windows) and app._blocked))
+        check('warning_closes_when_lock_starts', app.warning_window is None)
         check_coverage(app, 'tray_scheduled', monitors())
-        clock[0] = datetime(2026, 12, 11, 7, 0)
+        clock[0] = datetime(2026, 12, 12, 7, 0)
         check('tray_timer_automatically_ends_lock', wait_until(root, lambda: not app.lock_windows and not app._blocked))
         app.events.put('open')
         app.poll_events()
@@ -296,10 +324,21 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         tray_thread = app.tray.thread
         app.enabled.set(True)
         save(app)
+        with patch.object(engine, 'disable', side_effect=OSError('test write failure')):
+            app.run_background()
+            check('quit_refuses_to_lose_disable_on_write_failure', app.quit() is False and not app.closing and root.state() == 'normal' and engine.config['enabled'])
+        before_config = dict(engine.config)
+        before_state = (Path(td) / 'state.json').read_bytes()
+        clock[0] = datetime(2026, 12, 12, 23, 5)
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
             app.events.put('quit')
             app.poll_events()
             check('enabled_tray_exit_without_password', app.closing and not tray_thread.is_alive())
+        reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
+        before_config['enabled'] = False
+        check('explicit_exit_preserves_plan_and_password', reopened.config == before_config)
+        check('next_launch_stays_disabled_even_during_scheduled_time', not reopened.config['enabled'] and not reopened.status()['blocked'])
+        check('explicit_exit_preserves_emergency_state', (Path(td) / 'state.json').read_bytes() == before_state)
     finally:
         app.shutdown()
 

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import DEFAULTS, Engine, atomic_json, generate_password, hash_password, minutes, strong_password, validate, verify_password, window_for
+from core import DEFAULTS, Engine, atomic_json, generate_password, hash_password, minutes, strong_password, validate, verify_password, window_for, next_start
 
 TEST_PASSWORD = 'An-emergency-passphrase!2026'
 HASH = hash_password(TEST_PASSWORD)
@@ -183,6 +183,43 @@ class PolicyTests(unittest.TestCase):
         (self.directory / 'state.json').write_text('[]', encoding='utf-8')
         with self.assertRaises(ValueError):
             self.reopen()
+
+    def test_next_start_obeys_enabled_days_and_start_boundary(self):
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 22, 55)), datetime(2026, 12, 10, 23))
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23)), datetime(2026, 12, 11, 23))
+        self.config['days'] = [4]
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 22, 55)), datetime(2026, 12, 11, 23))
+        self.config['enabled'] = False
+        self.assertIsNone(next_start(self.config, self.clock))
+
+    def test_next_start_crosses_midnight_and_next_week(self):
+        self.config.update(start='00:02', days=[4])
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 57)), datetime(2026, 12, 11, 0, 2))
+        self.config.update(start='23:00', days=[3])
+        self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 1)), datetime(2026, 12, 17, 23))
+
+    def test_disable_preserves_plan_password_and_emergency_state(self):
+        self.engine.emergency(TEST_PASSWORD)
+        before = copy.deepcopy(self.engine.config)
+        state_bytes = (self.directory / 'state.json').read_bytes()
+        self.engine.disable()
+        reopened = self.reopen()
+        self.assertFalse(reopened.config['enabled'])
+        self.assertFalse(reopened.status()['blocked'])
+        before['enabled'] = False
+        self.assertEqual(reopened.config, before)
+        self.assertEqual((self.directory / 'state.json').read_bytes(), state_bytes)
+        reopened.save(self.config)
+        self.assertEqual(reopened.status()['used'], 1)
+        self.assertGreater(reopened.status()['grace_seconds'], 0)
+
+    def test_disable_write_failure_keeps_saved_configuration(self):
+        before = (self.directory / 'config.json').read_bytes()
+        with patch('core.os.replace', side_effect=PermissionError('test locked file')):
+            with self.assertRaises(PermissionError):
+                self.engine.disable()
+        self.assertTrue(self.engine.config['enabled'])
+        self.assertEqual((self.directory / 'config.json').read_bytes(), before)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
