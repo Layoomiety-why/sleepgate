@@ -357,7 +357,17 @@ def audit_history(repo=ROOT):
     return {'passed': True, 'commits': len(commits), 'distinct_paths': len(paths)}
 
 
-def publish(version, repo=None):
+def check_release_assets(remote_assets, expected_sizes, complete=False):
+    names = {asset['name'] for asset in remote_assets}
+    if names - expected_sizes.keys() or (complete and names != expected_sizes.keys()):
+        raise RuntimeError('Release asset names do not match the local package')
+    for asset in remote_assets:
+        if asset.get('size') != expected_sizes[asset['name']]:
+            raise RuntimeError(f'Release asset size mismatch: {asset["name"]}')
+    return names
+
+
+def publish(version, repo=None, verify_download=False):
     entry = entry_for(version)
     verify_source(entry)
     if repo is None:
@@ -379,6 +389,9 @@ def publish(version, repo=None):
     expected_sidecar = f'{sha(archive)}  {archive.name}\n'.encode('utf-8')
     if not sidecar.exists() or sidecar.read_bytes() != expected_sidecar:
         raise RuntimeError('Archive sidecar hash mismatch')
+    diagnostic = diagnose_package(archive, entry)
+    assets = (archive, sidecar)
+    expected_sizes = {asset.name: asset.stat().st_size for asset in assets}
     view_args = ['release', 'view', tag, '--repo', repo, '--json', 'isDraft,assets,url']
     result = subprocess.run([gh_path(), *view_args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
@@ -393,40 +406,40 @@ def publish(version, repo=None):
         state = json.loads(gh(*view_args, env=env))
     else:
         state = json.loads(result.stdout)
-    names = {a['name'] for a in state['assets']}
-    expected_names = {archive.name, sidecar.name}
-    if names - expected_names:
-        raise RuntimeError('Unexpected assets already exist on release')
-    with tempfile.TemporaryDirectory(prefix='sleepgate-download-') as td:
-        downloaded = Path(td)
-        for asset in (archive, sidecar):
-            if asset.name in names:
-                gh('release', 'download', tag, '--repo', repo, '--pattern', asset.name,
-                   '--dir', downloaded, env=env)
-                if sha(downloaded / asset.name) != sha(asset):
-                    raise RuntimeError(f'Conflicting published asset: {asset.name}')
-            else:
-                if not state['isDraft']:
-                    raise RuntimeError('Published release is incomplete; refusing asset replacement')
-                gh('release', 'upload', tag, asset, '--repo', repo, env=env)
+    names = check_release_assets(state['assets'], expected_sizes)
+    for asset in assets:
+        if asset.name not in names:
+            if not state['isDraft']:
+                raise RuntimeError('Published release is incomplete; refusing asset replacement')
+            gh('release', 'upload', tag, asset, '--repo', repo, env=env)
+    uploaded = json.loads(gh(*view_args, env=env))
+    check_release_assets(uploaded['assets'], expected_sizes, complete=True)
+    if verify_download:
+        with tempfile.TemporaryDirectory(prefix='sleepgate-download-') as td:
+            downloaded = Path(td)
+            for asset in assets:
                 gh('release', 'download', tag, '--repo', repo, '--pattern', asset.name,
                    '--dir', downloaded, env=env)
                 if sha(downloaded / asset.name) != sha(asset):
                     raise RuntimeError(f'Uploaded asset download mismatch: {asset.name}')
-        diagnostic = diagnose_package(downloaded / archive.name, entry)
+            diagnostic = diagnose_package(downloaded / archive.name, entry)
     latest = version == max((e['version'] for e in catalog()), key=version_key)
     if state['isDraft']:
         gh('release', 'edit', tag, '--repo', repo, '--draft=false',
            '--latest=' + str(latest).lower(), env=env)
     final = json.loads(gh(*view_args, env=env))
-    if final['isDraft'] or {a['name'] for a in final['assets']} != expected_names:
+    if final['isDraft']:
         raise RuntimeError('Release publication did not complete')
+    check_release_assets(final['assets'], expected_sizes, complete=True)
     record = {'version': version, 'git_commit': entry['git_commit'], 'exe_sha256': entry['exe_sha256'],
-              'zip_sha256': sha(archive), 'asset_names': sorted(expected_names), 'url': final['url'],
-              'remote_download_verified': True, 'published': True, 'self_check': diagnostic,
+              'zip_sha256': sha(archive), 'asset_names': sorted(expected_sizes), 'url': final['url'],
+              'remote_assets_verified': True, 'remote_download_verified': verify_download,
+              'published': True, 'self_check': diagnostic,
+              'self_check_source': 'downloaded_package' if verify_download else 'local_package',
               'timestamp_shanghai': stamp()}
     write_json(EVIDENCE / 'published' / f'{tag}.json', record)
-    print(f'Published and download-verified: {final["url"]}', flush=True)
+    print(f'Published; assets verified' + (' and download verified' if verify_download else '')
+          + f': {final["url"]}', flush=True)
 
 
 def release_receipts():
@@ -491,8 +504,8 @@ def check_gates(entries, receipts, remote, installed_hash, deployment):
         record = receipts.get(version, {})
         if not restored_entry.get('passed') or restored_entry.get('git_commit') != entry['git_commit']:
             raise RuntimeError(f'Tag restore not verified: {version}')
-        if not record.get('published') or not record.get('remote_download_verified'):
-            raise RuntimeError(f'Release not download-verified: {version}')
+        if not record.get('published') or not (record.get('remote_assets_verified') or record.get('remote_download_verified')):
+            raise RuntimeError(f'Release publication not verified: {version}')
         for field in ('git_commit', 'exe_sha256'):
             if record.get(field) != entry[field]:
                 raise RuntimeError(f'Release evidence mismatch: {version}/{field}')
@@ -675,6 +688,7 @@ def main():
     release.add_argument('--version', required=True)
     release.add_argument('--exe')
     release.add_argument('--publish', action='store_true')
+    release.add_argument('--verify-download', action='store_true', help='Explicitly download and recheck release assets')
     release.add_argument('--repo')
     retention_parser = sub.add_parser('retention')
     retention_parser.add_argument('--apply', action='store_true')
@@ -698,7 +712,7 @@ def main():
         register(args.version, args.manifest, args.exe)
     elif args.command == 'release':
         if args.publish:
-            publish(args.version, args.repo)
+            publish(args.version, args.repo, verify_download=args.verify_download)
         else:
             package(args.version, args.exe)
     elif args.command == 'retention':

@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Version,
     [switch]$Publish,
+    [switch]$VerifyDownload,
     [string]$ExePath,
     [string]$Repo,
     [string]$Python = 'python'
@@ -10,5 +11,6 @@ $taskArguments = @('-B', (Join-Path $PSScriptRoot 'versioning.py'), 'release', '
 if ($ExePath) { $taskArguments += @('--exe', $ExePath) }
 if ($Repo) { $taskArguments += @('--repo', $Repo) }
 if ($Publish) { $taskArguments += '--publish' }
+if ($VerifyDownload) { $taskArguments += '--verify-download' }
 & $Python @taskArguments
 if ($LASTEXITCODE -ne 0) { throw 'SleepGate release failed; existing assets were not overwritten.' }

@@ -51,10 +51,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Version
 1. 更新应用版本、源码、测试及应用说明；运行策略测试、必要的图形测试和固定依赖构建。生成原有格式的 `build-manifest.json`：包括版本、所有已跟踪源码及 `source/dist/SleepGate.exe` 的 SHA256，并包含源码与 EXE 内嵌模块对应检查成功的 `embedded_modules_match_source` 列表。
 2. 提交已验证的应用修改，然后登记版本，例如：`python -B scripts/versioning.py register --version 0.3.2 --manifest verification/<本次目录>/build-manifest.json --exe source/dist/SleepGate.exe`。登记会核对源码、EXE 和版本号，并给已提交的应用源码添加附注标签。
 3. 更新状态、提交新增的版本清单，然后执行 `git push origin main --follow-tags`。
-4. 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Version 0.3.2 -Publish`。发布入口使用已推送标签，创建草稿、上传两个资产、下载回验并执行隔离 EXE 自检，成功后发布；最大版本标记为最新。
+4. 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Version 0.3.2 -Publish`。发布入口使用已推送标签，完成本地包校验及隔离 EXE 自检，创建草稿、上传两个资产，核对附件名称、大小和发布状态；最大版本标记为最新。日常发布不下载发布包、不重复自检下载包。
 5. 执行 `python -B scripts/versioning.py verify-remote`，从远端重新克隆并恢复核验全部标签和源码。
 
-登记、打包和上传均拒绝改写已发布版本。遇到同名资产哈希冲突时应修复问题并使用新版本号；不强制覆盖标签或资产。
+登记、打包和上传均拒绝改写已发布版本。遇到本地包哈希冲突或远端附件名称、大小不符时应修复问题并使用新版本号；不强制覆盖标签或资产。
+
+完整下载回验是可选排查步骤：仅在用户明确要求或定位具体发布异常时，在发布命令后加 `-VerifyDownload`。它会下载两个资产核对 SHA256，并对下载包内 EXE 执行隔离自检；常规更新、修改发布工具和清理旧备份均不自动启用。
 
 ## 本地保留和清理
 
@@ -70,7 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/retention.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/retention.ps1 -Apply
 ```
 
-验收回执必须有 `passed=true`、`deployed=true` 和对应 `version`。脚本还核对当前安装 EXE 与交付源码、全部远端标签及已推送的干净工作区、所有版本的发布下载和自检回执。任一条件不满足就不启动清理。
+验收回执必须有 `passed=true`、`deployed=true` 和对应 `version`。脚本还核对当前安装 EXE 与交付源码、全部远端标签及已推送的干净工作区、各版本的发布状态和本地包自检回执；历史下载回验回执继续兼容，不要求每个版本都下载回验，也不为清理重新下载发布包。任一条件不满足就不启动清理。
 
 默认只生成 `verification/version-management/retention-preview.json`；`-Apply` 只删除已登记且文件哈希未变的旧备份、已导入 Git 的源码快照，以及超出规则的本地发布包。未知文件、未识别版本、哈希变化和目录链接均不会作为普通备份删除；越界路径直接报错。正式安装目录本身和真实用户数据不在清理范围内。
 

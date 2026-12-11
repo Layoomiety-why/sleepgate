@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 spec = importlib.util.spec_from_file_location('versioning', Path(__file__).resolve().parents[1] / 'versioning.py')
@@ -26,7 +27,7 @@ class RetentionTests(unittest.TestCase):
         (self.project / 'releases').mkdir()
         self.entries = [{'version': version, 'git_commit': 'commit-' + version, 'exe_sha256': 'exe-' + version}
                         for version in ['0.2.0', '0.2.7', '0.2.8', '0.3.0', '0.3.1']]
-        self.receipts = {e['version']: dict(e, published=True, remote_download_verified=True,
+        self.receipts = {e['version']: dict(e, published=True, remote_assets_verified=True, remote_download_verified=False,
                                           self_check={'passed': True}) for e in self.entries}
         self.remote = {'passed': True, 'versions': [dict(e, passed=True) for e in self.entries]}
         self.deployment = {'passed': True, 'version': '0.3.1', 'exe_sha256': 'exe-0.3.1'}
@@ -68,13 +69,19 @@ class RetentionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.gates()
 
-    def test_upload_or_download_failure(self):
-        for field in ('published', 'remote_download_verified'):
+    def test_upload_or_asset_validation_failure(self):
+        for field in ('published', 'remote_assets_verified'):
             with self.subTest(field=field):
                 self.receipts['0.2.0'][field] = False
                 with self.assertRaises(RuntimeError):
                     self.gates()
                 self.receipts['0.2.0'][field] = True
+
+    def test_historical_download_receipts_remain_accepted(self):
+        for receipt in self.receipts.values():
+            receipt.pop('remote_assets_verified')
+            receipt['remote_download_verified'] = True
+        self.assertEqual(self.gates(), '0.3.1')
 
     def test_release_evidence_hash_conflict(self):
         self.receipts['0.3.0']['exe_sha256'] = 'different'
@@ -230,6 +237,123 @@ class RetentionTests(unittest.TestCase):
             zf.writestr('../outside', b'data')
         with self.assertRaisesRegex(RuntimeError, 'Unsafe archive member'):
             v.inspect_package(archive, {})
+
+
+class PublicationTests(unittest.TestCase):
+    """Mock GitHub and EXE checks; never upload, download or launch a real app."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='sleepgate-publication-test-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.folder = self.root / 'releases/v0.3.2'
+        self.folder.mkdir(parents=True)
+        self.archive = self.folder / 'SleepGate-v0.3.2-windows.zip'
+        self.archive.write_bytes(b'validated-local-package')
+        self.sidecar = self.archive.with_suffix('.zip.sha256')
+        self.sidecar.write_bytes(f'{v.sha(self.archive)}  {self.archive.name}\n'.encode())
+        self.entry = dict(version='0.3.2', git_commit='expected-commit', exe_sha256='expected-exe')
+        self.state = dict(isDraft=True, assets=[], url='https://example.test/releases/v0.3.2')
+        self.commands = []
+        self.corrupt_download = False
+        replacements = dict(ROOT=self.root, EVIDENCE=self.root / 'evidence',
+                            entry_for=lambda version: self.entry, verify_source=lambda entry: None,
+                            catalog=lambda: [self.entry], gh_env=lambda: {}, gh_path=lambda: 'mock-gh',
+                            git=lambda *args: 'expected-commit refs/tags/v0.3.2^{}',
+                            inspect_package=lambda *args: {})
+        for name, replacement in replacements.items():
+            fixture = patch.object(v, name, replacement)
+            fixture.start()
+            self.addCleanup(fixture.stop)
+        fixture = patch.object(v, 'diagnose_package', return_value=dict(passed=True, version='0.3.2', checks=35))
+        self.diagnose = fixture.start()
+        self.addCleanup(fixture.stop)
+        fixture = patch.object(v, 'gh', side_effect=self.github)
+        fixture.start()
+        self.addCleanup(fixture.stop)
+        fixture = patch.object(v.subprocess, 'run', side_effect=lambda *args, **kwargs:
+                               subprocess.CompletedProcess([], 0, json.dumps(self.state).encode(), b''))
+        fixture.start()
+        self.addCleanup(fixture.stop)
+
+    def github(self, *args, **kwargs):
+        self.commands.append(args)
+        if args[0] == 'api':
+            return json.dumps(dict(private=True, clone_url='https://example.test/repo.git'))
+        operation = args[1]
+        if operation == 'view':
+            return json.dumps(self.state)
+        if operation == 'upload':
+            path = Path(args[3])
+            self.state['assets'].append(dict(name=path.name, size=path.stat().st_size))
+        elif operation == 'edit':
+            self.state['isDraft'] = False
+        elif operation == 'download':
+            name = args[args.index('--pattern') + 1]
+            destination = Path(args[args.index('--dir') + 1]) / name
+            destination.write_bytes(b'wrong' if self.corrupt_download else (self.folder / name).read_bytes())
+        else:
+            raise AssertionError('Unexpected GitHub operation: ' + operation)
+        return ''
+
+    def receipt(self):
+        return v.read_json(self.root / 'evidence/published/v0.3.2.json')
+
+    def test_default_publication_never_downloads(self):
+        v.publish('0.3.2', 'test/repo')
+        self.assertEqual(sum(args[:2] == ('release', 'upload') for args in self.commands), 2)
+        self.assertFalse(any(args[:2] == ('release', 'download') for args in self.commands))
+        self.diagnose.assert_called_once_with(self.archive, self.entry)
+        receipt = self.receipt()
+        self.assertTrue(receipt['published'] and receipt['remote_assets_verified'])
+        self.assertFalse(receipt['remote_download_verified'])
+        self.assertEqual(receipt['self_check_source'], 'local_package')
+
+    def test_explicit_download_verification(self):
+        v.publish('0.3.2', 'test/repo', verify_download=True)
+        self.assertEqual(sum(args[:2] == ('release', 'download') for args in self.commands), 2)
+        self.assertEqual(self.diagnose.call_count, 2)
+        self.assertTrue(self.receipt()['remote_download_verified'])
+        self.assertEqual(self.receipt()['self_check_source'], 'downloaded_package')
+
+    def test_explicit_download_hash_mismatch_blocks_publication(self):
+        self.corrupt_download = True
+        with self.assertRaisesRegex(RuntimeError, 'download mismatch'):
+            v.publish('0.3.2', 'test/repo', verify_download=True)
+        self.assertTrue(self.state['isDraft'])
+        self.assertFalse((self.root / 'evidence/published/v0.3.2.json').exists())
+
+    def test_existing_published_release_is_not_reuploaded(self):
+        self.state.update(isDraft=False, assets=[dict(name=p.name, size=p.stat().st_size)
+                                                for p in (self.archive, self.sidecar)])
+        v.publish('0.3.2', 'test/repo')
+        self.assertFalse(any(args[:2] in (('release', 'upload'), ('release', 'download'), ('release', 'edit'))
+                             for args in self.commands))
+        self.assertTrue(self.receipt()['published'])
+
+    def test_partial_draft_only_uploads_missing_asset(self):
+        self.state['assets'] = [dict(name=self.archive.name, size=self.archive.stat().st_size)]
+        v.publish('0.3.2', 'test/repo')
+        uploads = [Path(args[3]) for args in self.commands if args[:2] == ('release', 'upload')]
+        self.assertEqual(uploads, [self.sidecar])
+
+    def test_wrong_asset_size_blocks_publication(self):
+        self.state['assets'] = [dict(name=self.archive.name, size=1)]
+        with self.assertRaisesRegex(RuntimeError, 'size mismatch'):
+            v.publish('0.3.2', 'test/repo')
+        self.assertTrue(self.state['isDraft'])
+
+    def test_unexpected_asset_blocks_publication(self):
+        self.state['assets'] = [dict(name='unknown.zip', size=1)]
+        with self.assertRaisesRegex(RuntimeError, 'asset names'):
+            v.publish('0.3.2', 'test/repo')
+        self.assertTrue(self.state['isDraft'])
+
+    def test_incomplete_published_release_is_not_modified(self):
+        self.state['isDraft'] = False
+        with self.assertRaisesRegex(RuntimeError, 'incomplete'):
+            v.publish('0.3.2', 'test/repo')
+        self.assertFalse(any(args[:2] == ('release', 'upload') for args in self.commands))
 
 
 if __name__ == '__main__':
