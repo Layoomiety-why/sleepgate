@@ -1,7 +1,7 @@
 {
-  "phase": "0.3.2 deployed; retention pending",
+  "phase": "completed",
   "version": "0.3.2",
-  "timestamp_shanghai": "2026-12-11T22:06:43+08:00",
+  "timestamp_shanghai": "2026-12-11T22:09:07+08:00",
   "policy_tests": {
     "passed": true,
     "tests": 31
@@ -96,5 +96,28 @@
       "unverified_backups_preserved": 2,
       "repeat_cleanup_candidates": 0
     }
-  }
+  },
+  "cleanup": {
+    "removed_directories": 2,
+    "removed_by_kind": {
+      "backup": 1,
+      "package": 1
+    },
+    "removed_versions": [
+      "0.2.8"
+    ],
+    "rollback_versions": [
+      "0.3.1",
+      "0.3.0"
+    ],
+    "local_package_versions": [
+      "0.2.0",
+      "0.3.0",
+      "0.3.1",
+      "0.3.2"
+    ],
+    "unverified_backups_preserved": 2,
+    "repeat_cleanup_candidates": 0
+  },
+  "post_cleanup_source_and_install_hashes_match": true
 }
