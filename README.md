@@ -4,7 +4,7 @@
 
 离线 Windows 早睡自律工具。应用说明见 [source/README.md](source/README.md)，许可证见 [LICENSE](LICENSE)。
 
-本仓库托管源码、测试、构建脚本及整理后的版本记录。应用当前为 **0.3.2**。EXE 通过本仓库的 GitHub Releases 下载；发布工具只在维护时联网，应用运行仍保持离线。
+本仓库托管源码、测试、构建脚本及整理后的版本记录。开发源码为 **0.4.0**（顶部四页与可配置提前提醒，图形验收待完成）；最近已发布及已部署版本仍为 **0.3.2**（此前验收记录）。本轮未构建或部署新 EXE。EXE 通过本仓库的 GitHub Releases 下载；发布工具只在维护时联网，应用运行仍保持离线。
 
 ## 查看和恢复历史源码
 
@@ -82,6 +82,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/retention.ps1 -Apply
 
 ```powershell
 python -B -m unittest discover -s source/tests -p test_policy.py -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s source/tests -p test_app_headless.py -v
 python -B -m unittest discover -s scripts/tests -p test_versioning.py -v
 python -B scripts/versioning.py audit
 ```

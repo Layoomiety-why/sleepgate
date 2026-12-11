@@ -18,7 +18,7 @@ from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, c
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'daily-schedule-0.3.2'
+OUTPUT = BASE / 'verification' / 'four-pages-0.4.0'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -201,9 +201,9 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check('native_window_taskbar_identity', app.taskbar_identity == APP_USER_MODEL_ID and window_app_identity(root) == APP_USER_MODEL_ID)
         check('first_launch_disabled', not engine.config['enabled'] and not app.lock_windows)
-        check('top_status_initially_disabled', app.plan_status.cget('text') == '定时限制：未启用')
+        check('top_status_initially_disabled', app.plan_status.cget('text') == '尚未启用')
         check('disable_button_initially_disabled', app.disable_button.instate(['disabled']))
-        check('disabled_schedule_offers_save', app.save_button.cget('text') == '保存设置' and not app.save_button.instate(['disabled']))
+        check('disabled_schedule_offers_save', app.save_button.cget('text') == '保存并启用' and not app.save_button.instate(['disabled']))
         check('removed_enable_and_keyboard_controls', not hasattr(app, 'enabled') and not hasattr(app, 'keyboard'))
         check('missing_password_cannot_be_copied', app.copy_password_button.instate(['disabled']))
         with patch.object(app, 'confirm_save') as confirmation:
@@ -220,28 +220,47 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app._blocked = False
         check('unblocked_never_blocks_shortcuts', not app.guard.should_block())
         app.safe_test = True
-        check('footer_controls_visible', app.notice.winfo_rooty() + app.notice.winfo_height() < root.winfo_rooty() + root.winfo_height())
-        footer = app.notice.master.winfo_children()[-1]
-        check('footer_buttons_not_clipped', all(w.winfo_height() >= w.winfo_reqheight() and
-              w.winfo_rooty() + w.winfo_height() <= root.winfo_rooty() + root.winfo_height()
-              for w in footer.winfo_children()))
-        check('sidebar_time_fits_width', app.sidebar_time.winfo_reqwidth() < app.px(240))
+        check('decorative_sidebar_only_has_moon', len(app.decoration.winfo_children()) == 1 and app.decoration.winfo_children()[0].winfo_class() == 'Canvas')
+        check('four_top_tabs', [app.book.tab(tab, 'text') for tab in app.book.tabs()] == ['首页', '设置', '应急口令', '说明与帮助'])
         check('dpi_window_scaled_together', root.winfo_width() == app.px(1000) and root.winfo_height() == app.px(730))
-        # Selecting a tab must not move or shrink its label or the page below it.
         positions = []
-        for index in range(3):
+        for index, name in enumerate(('home', 'schedule', 'security', 'about')):
             app.book.select(index)
             root.update()
-            positions.append([(child.winfo_x(), child.winfo_y(), child.winfo_width(), child.winfo_height())
-                              for child in [root.nametowidget(app.book.tabs()[index])]])
-            capture(root, ('schedule', 'security', 'about')[index] + '-preview.png')
-        check('tabs_keep_same_page_bounds', positions[0] == positions[1] == positions[2])
-        app.book.select(0)
-        schedule_children = root.nametowidget(app.book.tabs()[0]).winfo_children()
-        check('weekday_selection_removed', not hasattr(app, 'days') and
-              all('哪些天' not in str(child.cget('text')) for child in schedule_children if 'text' in child.keys()))
-        check('schedule_explains_daily_repetition', any('启用后每天按此时间执行' in str(child.cget('text'))
-              for child in schedule_children if 'text' in child.keys()))
+            page = root.nametowidget(app.book.tabs()[index])
+            positions.append((page.winfo_x(), page.winfo_y(), page.winfo_width(), page.winfo_height()))
+            capture(root, name + '-preview.png')
+        check('tabs_keep_same_page_bounds', all(position == positions[0] for position in positions))
+        check('faq_initially_collapsed', all(not answer.winfo_manager() for button, answer in app.faq_items))
+        button, answer = app.faq_items[0]
+        button.invoke()
+        root.update()
+        check('faq_expands_on_demand', bool(answer.winfo_manager()))
+        button.invoke()
+        root.update()
+        check('faq_collapses_again', not answer.winfo_manager())
+        app.home_button.invoke()
+        check('missing_password_home_routes_to_password', app.book.select() == str(app.pages['password']))
+        app.book.select(app.pages['settings'])
+        root.update()
+        footer = app.settings_actions
+        check('settings_save_button_not_clipped', app.save_button.winfo_height() >= app.save_button.winfo_reqheight() and app.save_button.winfo_rooty() + app.save_button.winfo_height() <= root.winfo_rooty() + root.winfo_height())
+        check('weekday_selection_removed', not hasattr(app, 'days'))
+        schedule_children = app.pages['settings'].winfo_children()
+        check('schedule_shows_daily_repetition', any(str(child.cget('text')) == '每天' for child in schedule_children if 'text' in child.keys()))
+        check('reminder_presets_and_default', tuple(app.reminder_combo.cget('values')) == ('5 分钟', '10 分钟', '15 分钟', '30 分钟', '自定义') and app.reminder_choice.get() == '5 分钟')
+        check('custom_reminder_hidden_for_preset', not app.custom_reminder_frame.winfo_manager())
+        app.reminder_choice.set('自定义')
+        root.update()
+        check('custom_reminder_visible_on_selection', app.custom_reminder_entry.winfo_viewable())
+        app.custom_reminder.set('2.5')
+        app.save()
+        check('invalid_reminder_inline_without_writing', '1—120' in app.reminder_error.cget('text') and not (Path(td) / 'config.json').exists())
+        app.custom_reminder.set('47')
+        app.book.select(app.pages['home'])
+        app.book.select(app.pages['settings'])
+        check('tab_switch_preserves_custom_draft', app.custom_reminder.get() == '47' and engine.config['reminder_minutes'] == 5)
+        app.reminder_choice.set('5 分钟')
         choose_time(app, 0, 0, 3)
         choose_time(app, 0, 12, 34)
         choose_time(app, 1, 23, 59, cancel=True)
@@ -249,11 +268,11 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.start.set('23:00')
         app.end.set('07:00')
         check('main_window_has_no_exit_button', all('退出' not in child.cget('text') for child in footer.winfo_children()))
-        check('footer_has_no_background_button', [child.cget('text') for child in footer.winfo_children()] == ['保存设置', '预览锁屏'])
+        check('settings_footer_only_saves', [child.cget('text') for child in footer.winfo_children()] == ['保存并启用'])
         with patch('app.TrayIcon', side_effect=RuntimeError('test tray failure')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
             root.update()
-            check('tray_failure_keeps_window_visible', root.state() == 'normal' and shutdown.call_count == 0 and '无法进入后台' in app.notice.cget('text'))
+            check('tray_failure_keeps_window_visible', root.state() == 'normal' and shutdown.call_count == 0 and '无法进入后台' in app.notices['settings'].cget('text'))
         root.tk.call(root.protocol('WM_DELETE_WINDOW'))
         root.update()
         check('window_x_hides_to_visible_tray', root.state() == 'withdrawn' and app.tray is not None and app.tray.icon.visible and not app.closing)
@@ -275,7 +294,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('copy_password_matches_current_value', root.clipboard_get() == TEST_PASSWORD and app.copy_password_button.cget('text') == '已复制')
         app.refresh_password()
         check('no_repeat_or_manual_password_fields', not hasattr(app, 'repeat_entry') and not hasattr(app, 'new_password'))
-        app.book.select(1)
+        app.book.select(app.pages['password'])
         root.update()
         check('entire_64_character_line_fits', app.password_font.measure(TEST_PASSWORD) <= app.password_display.winfo_width())
         capture(root, 'security-preview.png')
@@ -286,7 +305,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         capture(root, 'security-minimum-preview.png')
         root.geometry(f'{app.px(1000)}x{app.px(730)}')
         root.update()
-        app.book.select(0)
+        app.book.select(app.pages['settings'])
         saved_bytes = (Path(td) / 'config.json').read_bytes()
         app.autostart.set(False)
         with patch.object(engine, 'save', wraps=engine.save) as write:
@@ -298,9 +317,12 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             check('rejected_confirmation_does_not_write_or_rate_limit', write.call_count == 0 and engine.state == before_state)
         save(app)
         check('save_automatically_enables_and_normalizes_guard', engine.config['enabled'] and engine.config['keyboard_guard'])
-        check('saved_status_enabled_and_button_disabled', app.plan_status.cget('text') == '定时限制：已启用' and app.save_button.cget('text') == '已启用' and app.save_button.instate(['disabled']))
+        check('saved_status_enabled_and_button_disabled', app.plan_status.cget('text') == '计划已启用' and app.save_button.cget('text') == '已保存' and app.save_button.instate(['disabled']))
         check('enabled_schedule_offers_disable_button', not app.disable_button.instate(['disabled']))
+        app.book.select(app.pages['home'])
+        root.update()
         capture(root, 'enabled-preview.png')
+        app.book.select(app.pages['settings'])
         before_disable = dict(engine.config)
         before_disable_state = dict(engine.state)
         before_disable_bytes = (Path(td) / 'config.json').read_bytes()
@@ -327,8 +349,8 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         for variable, changed in ((app.start, '23:30'), (app.end, '08:00'), (app.autostart, True)):
             previous = variable.get()
             variable.set(changed)
-            check('form_edit_restores_save_button', not app.save_button.instate(['disabled']) and app.save_button.cget('text') == '保存设置')
-            check('unsaved_edit_keeps_saved_enabled_status', app.plan_status.cget('text') == '定时限制：已启用')
+            check('form_edit_restores_save_button', not app.save_button.instate(['disabled']) and app.save_button.cget('text') == '保存修改')
+            check('unsaved_edit_keeps_saved_enabled_status', app.plan_status.cget('text') == '计划已启用')
             variable.set(previous)
             check('reverting_form_disables_save_button', app.save_button.instate(['disabled']))
         saved_bytes = (Path(td) / 'config.json').read_bytes()
@@ -401,6 +423,8 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
                 check('unchanged_enabled_settings_skip_confirmation', confirmation.call_count == 0)
         app.load_form()
         app.tick(schedule=False)
+        app.book.select(app.pages['home'])
+        root.update()
         capture(root, 'main-preview.png')
         clock[0] = datetime(2026, 12, 10, 22, 54, 59)
         app.tick(schedule=False)
@@ -671,6 +695,18 @@ for scale in (1.0, 1.5, 2.0):
             probe = App(root, Engine(td), safe_test=True)
             try:
                 root.update()
+                for key, page in probe.pages.items():
+                    probe.book.select(page)
+                    root.update()
+                    capture(root, f'page-{key}-{int(scale * 100)}.png')
+                    check('dpi_page_stays_inside_window', page.winfo_rootx() >= root.winfo_rootx() and page.winfo_rootx() + page.winfo_width() <= root.winfo_rootx() + root.winfo_width())
+                probe.book.select(probe.pages['settings'])
+                probe.reminder_choice.set('自定义')
+                probe.custom_reminder.set('120')
+                root.update()
+                check('dpi_custom_and_save_not_clipped', all(widget.winfo_viewable() and widget.winfo_height() >= widget.winfo_reqheight() and widget.winfo_rooty() + widget.winfo_height() <= root.winfo_rooty() + root.winfo_height() for widget in (probe.custom_reminder_entry, probe.save_button)))
+                capture(root, f'custom-reminder-{int(scale * 100)}.png')
+                probe.load_form()
                 try:
                     old_clipboard = root.clipboard_get()
                 except tk.TclError:

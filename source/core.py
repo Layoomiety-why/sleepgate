@@ -12,11 +12,11 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.3.2'
+VERSION = '0.4.0'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
     'emergency_minutes': 15, 'max_emergencies': 1,
-    'autostart': True, 'keyboard_guard': True, 'password': None,
+    'autostart': True, 'keyboard_guard': True, 'password': None, 'reminder_minutes': 5,
 }
 
 def minutes(value):
@@ -28,6 +28,9 @@ def minutes(value):
     return hour * 60 + minute
 
 def validate(config):
+    config.setdefault('reminder_minutes', 5)
+    if type(config['reminder_minutes']) is not int or not 1 <= config['reminder_minutes'] <= 120:
+        raise ValueError('提前提醒请输入 1—120 之间的整数分钟。')
     for key in ('enabled', 'autostart', 'keyboard_guard'):
         if type(config.get(key)) is not bool:
             raise ValueError('开关配置无效：' + key)
@@ -102,6 +105,14 @@ def next_start(config, now):
         start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=start_min)
         if start > now:
             return start
+    return None
+
+
+def reminder_start(config, now):
+    """Return the upcoming start only while its configured reminder is due."""
+    start = next_start(config, now)
+    if start is not None and 0 < (start - now).total_seconds() <= config.get('reminder_minutes', 5) * 60:
+        return start
     return None
 
 

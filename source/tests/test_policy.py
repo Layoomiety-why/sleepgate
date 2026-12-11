@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import DEFAULTS, Engine, atomic_json, generate_password, hash_password, minutes, strong_password, validate, verify_password, window_for, next_start
+from core import DEFAULTS, Engine, atomic_json, generate_password, hash_password, minutes, strong_password, validate, verify_password, window_for, next_start, reminder_start
 
 TEST_PASSWORD = 'An-emergency-passphrase!2026'
 HASH = hash_password(TEST_PASSWORD)
@@ -42,6 +42,69 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(other.config['enabled'])
         self.assertFalse(other.status()['blocked'])
         self.assertIsNone(other.config['password'])
+
+    def test_legacy_reminder_defaults_without_rewriting_config(self):
+        self.config.pop('reminder_minutes')
+        atomic_json(self.directory / 'config.json', self.config)
+        before = (self.directory / 'config.json').read_bytes()
+        self.assertEqual(self.reopen().config['reminder_minutes'], 5)
+        self.assertEqual((self.directory / 'config.json').read_bytes(), before)
+
+    def test_reminder_persists_presets_and_custom_limits(self):
+        for value in (1, 5, 10, 15, 30, 47, 120):
+            with self.subTest(minutes=value):
+                candidate = copy.deepcopy(self.engine.config)
+                candidate['reminder_minutes'] = value
+                self.engine.save(candidate)
+                self.assertEqual(self.reopen().config['reminder_minutes'], value)
+
+    def test_invalid_reminder_rejected_without_writes(self):
+        before = (self.directory / 'config.json').read_bytes()
+        original = copy.deepcopy(self.engine.config)
+        for value in (0, -1, 121, True, False, 5.0, '10', '', None):
+            with self.subTest(value=value):
+                candidate = copy.deepcopy(original)
+                candidate['reminder_minutes'] = value
+                with self.assertRaisesRegex(ValueError, '提前提醒'):
+                    self.engine.save(candidate)
+                self.assertEqual(self.engine.config, original)
+                self.assertEqual((self.directory / 'config.json').read_bytes(), before)
+
+    def test_reminder_thresholds_and_start_boundary(self):
+        start = datetime(2026, 12, 10, 23)
+        for value in (1, 5, 10, 15, 30, 47, 120):
+            with self.subTest(minutes=value):
+                self.config['reminder_minutes'] = value
+                threshold = start - timedelta(minutes=value)
+                self.assertIsNone(reminder_start(self.config, threshold - timedelta(seconds=1)))
+                self.assertEqual(reminder_start(self.config, threshold), start)
+                self.assertEqual(reminder_start(self.config, start - timedelta(seconds=1)), start)
+                self.assertIsNone(reminder_start(self.config, start))
+                self.assertIsNone(reminder_start(self.config, start + timedelta(seconds=1)))
+
+    def test_reminder_crosses_midnight_and_disabled_never_warns(self):
+        self.config.update(start='00:15', reminder_minutes=30)
+        self.assertEqual(reminder_start(self.config, datetime(2026, 12, 10, 23, 45)), datetime(2026, 12, 11, 0, 15))
+        self.config['enabled'] = False
+        self.assertIsNone(reminder_start(self.config, datetime(2026, 12, 10, 23, 55)))
+
+    def test_reminder_change_preserves_release_and_retry_records(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
+        before = (self.directory / 'state.json').read_bytes()
+        candidate = copy.deepcopy(self.engine.config)
+        candidate['reminder_minutes'] = 120
+        self.engine.save(candidate)
+        self.assertTrue(self.reopen().status()['released'])
+        self.assertEqual((self.directory / 'state.json').read_bytes(), before)
+        self.clock = datetime(2026, 12, 11, 23, 5)
+        self.engine.status()
+        for _ in range(5):
+            self.engine.authenticate('wrong')
+        before = (self.directory / 'state.json').read_bytes()
+        candidate['reminder_minutes'] = 1
+        self.engine.save(candidate)
+        self.assertGreater(self.reopen().retry_seconds(), 0)
+        self.assertEqual((self.directory / 'state.json').read_bytes(), before)
 
     def test_overnight_boundaries(self):
         for value, expected in [('2026-12-10T22:59:59', False), ('2026-12-10T23:00:00', True), ('2026-12-11T00:00:00', True), ('2026-12-11T06:59:59', True), ('2026-12-11T07:00:00', False)]:

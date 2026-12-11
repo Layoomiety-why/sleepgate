@@ -15,7 +15,7 @@ import tkinter.font as tkfont
 from tkinter import ttk, messagebox
 from tktimepicker import SpinTimePickerModern, constants as time_constants
 
-from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, minutes
+from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, reminder_start, minutes
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity, protect_password, unprotect_password
 
 BG = '#f2f5f3'
@@ -495,7 +495,7 @@ class App:
         style.configure('TCheckbutton', background=PAPER, padding=self.px((0, 3)), indicatorspace=self.px(8))
         style.map('TCheckbutton', background=[('active', PAPER)], foreground=[('disabled', MUTED)])
         style.configure('TLabel', background=PAPER)
-        for field in ('TEntry', 'TSpinbox'):
+        for field in ('TEntry', 'TSpinbox', 'TCombobox'):
             style.configure(field, fieldbackground='#f8faf9', bordercolor='#d5dfd9',
                             lightcolor='#d5dfd9', darkcolor='#d5dfd9', padding=self.px(8), arrowsize=self.px(14))
             style.map(field, bordercolor=[('focus', GREEN)])
@@ -535,7 +535,7 @@ class App:
         return tk.Label(parent, text=text, font=(FONT, size, 'bold' if bold else 'normal'), fg=color, bg=bg, **kwargs)
 
     def build(self):
-        sidebar = tk.Frame(self.root, bg=DARK, width=self.px(256))
+        self.decoration = sidebar = tk.Frame(self.root, bg=DARK, width=self.px(256))
         sidebar.pack(side='left', fill='y')
         sidebar.pack_propagate(False)
         moon = tk.Canvas(sidebar, width=self.px(100), height=self.px(100), bg=DARK, highlightthickness=0)
@@ -544,60 +544,83 @@ class App:
         moon.create_oval(35, 0, 92, 59, fill=DARK, outline='')
         moon.create_oval(78, 22, 82, 26, fill='#91ab8f', outline='')
         moon.scale('all', 0, 0, self.ui_scale, self.ui_scale)
-        self.label(sidebar, '早睡锁', 24, 'white', DARK, True).pack(anchor='w', padx=self.px(30))
-        self.label(sidebar, 'S L E E P G A T E', 10, '#9fbaac', DARK).pack(anchor='w', padx=self.px(32), pady=self.px((7, 28)))
-        self.sidebar_time = self.label(sidebar, '23:00', 37, '#f5f1d7', DARK, True)
-        self.sidebar_time.pack(anchor='w', padx=self.px(29))
-        self.sidebar_end = self.label(sidebar, '至次日 07:00', 11, '#baccc1', DARK)
-        self.sidebar_end.pack(anchor='w', padx=self.px(32), pady=self.px((0, 25)))
-        tk.Frame(sidebar, height=1, bg='#375048').pack(fill='x', padx=self.px(30))
-        self.status_label = self.label(sidebar, '尚未启用', 13, '#d5dfb6', DARK, True, justify='left', wraplength=200)
-        self.status_label.pack(anchor='w', padx=self.px(30), pady=self.px((24, 10)))
-        self.countdown_label = self.label(sidebar, '设置好后，再保存启用。', 10, '#baccc1', DARK, wraplength=195, justify='left')
-        self.countdown_label.pack(anchor='w', padx=self.px(30))
-        self.label(sidebar, f'离线运行 · 免费\nv{VERSION}', 9, '#92aaa0', DARK, justify='left').pack(side='bottom', anchor='w', padx=self.px(30), pady=self.px(28))
 
         area = tk.Frame(self.root, bg=BG)
         area.pack(side='left', fill='both', expand=True, padx=self.px(28), pady=self.px(25))
-        self.label(area, '到点，把夜晚留给休息。', 20, INK, BG, True).pack(anchor='w')
-        self.label(area, '自动限制电脑交互，后台程序继续运行。', 10, MUTED, BG).pack(anchor='w', pady=self.px((8, 20)))
-        status_row = tk.Frame(area, bg=BG)
-        status_row.pack(fill='x', pady=self.px((0, 16)))
-        self.plan_status = self.label(status_row, '', 10, GREEN, PALE, True, padx=self.px(14), pady=self.px(8))
-        self.plan_status.pack(side='left')
-        self.disable_button = ttk.Button(status_row, text='停用定时限制', style='Secondary.TButton', command=self.disable_schedule)
-        self.disable_button.pack(side='left', padx=self.px((12, 0)))
         book = self.book = ttk.Notebook(area)
         book.pack(fill='both', expand=True)
-        schedule = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
-        security = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
-        about = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
-        book.add(schedule, text='时间与规则')
-        book.add(security, text='应急口令')
-        book.add(about, text='运行说明')
+        self.pages = {}
+        self.notices = {}
+        for key, title in [('home', '首页'), ('settings', '设置'), ('password', '应急口令'), ('help', '说明与帮助')]:
+            page = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
+            book.add(page, text=title)
+            self.pages[key] = page
+            notice = self.label(page, '', 9, MUTED, wraplength=580, justify='left')
+            notice.pack(side='bottom', fill='x', pady=self.px((12, 0)))
+            self.notices[key] = notice
+        home, schedule, security, about = self.pages.values()
+
+        self.label(home, '每日作息', 12, MUTED).pack(anchor='w', pady=self.px((4, 22)))
+        card = tk.Frame(home, bg=PALE, padx=self.px(24), pady=self.px(26))
+        card.pack(fill='x')
+        self.plan_status = self.label(card, '', 18, GREEN, PALE, True)
+        self.plan_status.pack(anchor='w')
+        self.home_time = self.label(card, '', 24, INK, PALE, True, wraplength=520, justify='left')
+        self.home_time.pack(anchor='w', pady=self.px((22, 8)))
+        self.label(card, '每天', 10, MUTED, PALE).pack(anchor='w')
+        self.countdown_label = self.label(card, '', 11, MUTED, PALE, wraplength=520, justify='left')
+        self.countdown_label.pack(anchor='w', pady=self.px((22, 0)))
+        home_actions = tk.Frame(home, bg=PAPER)
+        home_actions.pack(fill='x', pady=self.px((24, 0)))
+        self.home_button = ttk.Button(home_actions, text='设置应急口令', style='Paper.Primary.TButton', command=self.open_setup)
+        self.home_button.pack(side='left')
+        self.disable_button = ttk.Button(home_actions, text='停用计划', style='Paper.Secondary.TButton', command=self.disable_schedule)
 
         self.start = tk.StringVar()
         self.end = tk.StringVar()
         self.autostart = tk.BooleanVar()
+        self.reminder_choice = tk.StringVar()
+        self.custom_reminder = tk.StringVar()
         self.current_password = tk.StringVar()
         self.display_password = None
         self.copy_reset = None
 
+        self.label(schedule, '作息时间', 16, bold=True).pack(anchor='w', pady=self.px((0, 18)))
         times = tk.Frame(schedule, bg=PAPER)
         times.pack(fill='x')
         self.time_buttons = []
         for caption, variable in [('开始时间', self.start), ('结束时间', self.end)]:
             col = tk.Frame(times, bg=PAPER)
             col.pack(side='left', padx=self.px((0, 28)))
-            self.label(col, caption, color=MUTED).pack(anchor='w', pady=self.px((0, 7)))
+            heading = tk.Frame(col, bg=PAPER)
+            heading.pack(fill='x', pady=self.px((0, 7)))
+            self.label(heading, caption, color=MUTED).pack(side='left')
+            if caption == '结束时间':
+                self.overnight_label = self.label(heading, '', 9, GREEN)
+                self.overnight_label.pack(side='left', padx=self.px((8, 0)))
             button = ttk.Button(col, textvariable=variable, width=8, style='Time.Secondary.TButton', cursor='hand2',
                                 command=lambda v=variable, title=caption: self.pick_time(v, title))
             button.pack(anchor='w')
             self.time_buttons.append(button)
-        self.label(schedule, '点击选择时间 · 00:00 是午夜，12:00 是中午。\n结束早于开始时，自动跨到次日。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((10, 18)))
-        self.label(schedule, '启用后每天按此时间执行，直到手动停用。\n口令解锁后，本次时段不再限制；下一天自动恢复。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((0, 14)))
+        self.label(schedule, '每天', 10, MUTED).pack(anchor='w', pady=self.px((12, 24)))
+        self.label(schedule, '提前提醒', 11, bold=True).pack(anchor='w', pady=self.px((0, 10)))
+        reminder_row = tk.Frame(schedule, bg=PAPER)
+        reminder_row.pack(fill='x')
+        self.reminder_combo = ttk.Combobox(reminder_row, textvariable=self.reminder_choice,
+                                          values=('5 分钟', '10 分钟', '15 分钟', '30 分钟', '自定义'),
+                                          state='readonly', width=12)
+        self.reminder_combo.pack(side='left')
+        self.custom_reminder_frame = tk.Frame(reminder_row, bg=PAPER)
+        self.custom_reminder_entry = ttk.Entry(self.custom_reminder_frame, textvariable=self.custom_reminder, width=6)
+        self.custom_reminder_entry.pack(side='left')
+        self.label(self.custom_reminder_frame, '分钟（1–120）', 9, MUTED).pack(side='left', padx=self.px((8, 0)))
+        self.reminder_error = self.label(schedule, '', 9, '#a34435', wraplength=560, justify='left')
+        self.reminder_error.pack(anchor='w', pady=self.px((6, 14)))
         ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart).pack(anchor='w', pady=self.px(5))
-        self.label(schedule, '锁屏覆盖所有显示器；关闭主窗口后仍在托盘继续运行。', 9, MUTED, wraplength=590, justify='left').pack(anchor='w', pady=self.px((17, 0)))
+        self.settings_actions = tk.Frame(schedule, bg=PAPER)
+        self.settings_actions.pack(side='bottom', fill='x', pady=self.px((18, 0)))
+        self.save_button = ttk.Button(self.settings_actions, text='保存并启用', style='Paper.Primary.TButton', command=self.save)
+        self.save_button.pack(side='left')
 
         self.password_hint = self.label(security, '', 11, INK, bold=True)
         self.password_hint.pack(anchor='w', pady=self.px((0, 14)))
@@ -616,52 +639,128 @@ class App:
         self.update_password_button = ttk.Button(password_actions, text='更新口令', style='Paper.Secondary.TButton', command=self.update_password)
         self.update_password_button.pack(side='left')
 
-        body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
-                '2. 应急口令页可复制、更新口令。启用前先备份，\n   再输入备份口令核对；顶部按钮可直接停用计划。\n\n'
-                '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
-                '4. 点 X 只收进托盘。需退出时，右键托盘月亮图标选择\n   “退出并停用定时限制”；下次需手动重新启用。\n\n'
-                '5. 到点前五分钟提醒；锁屏后输对口令放行本次。\n   正式限制时固定拦截 Alt+Tab、Win 等切换快捷键。\n\n'
-                '6. 预览不自动结束，输入 Sleepgate 解锁退出。\n   预览不拦截快捷键，也不改变真实放行记录。')
-        self.label(about, body, 10, INK, justify='left').pack(anchor='w')
-        self.label(about, '数据位置：' + str(self.engine.directory), 9, MUTED, wraplength=580, justify='left').pack(anchor='w', pady=self.px((20, 0)))
+        # Only help can grow substantially when questions are expanded.
+        self.preview_button = ttk.Button(about, text='预览锁屏', style='Paper.Secondary.TButton', command=self.start_preview)
+        self.preview_button.pack(side='bottom', anchor='w', pady=self.px((14, 0)))
+        help_area = tk.Frame(about, bg=PAPER)
+        help_area.pack(fill='both', expand=True)
+        self.help_canvas = canvas = tk.Canvas(help_area, bg=PAPER, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(help_area, orient='vertical', command=canvas.yview)
+        scrollbar.pack(side='right', fill='y')
+        canvas.pack(side='left', fill='both', expand=True)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        help_body = tk.Frame(canvas, bg=PAPER)
+        window = canvas.create_window(0, 0, window=help_body, anchor='nw')
+        help_body.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.bind('<Configure>', lambda e: canvas.itemconfigure(window, width=e.width))
+        self.label(help_body, '常见问题', 16, bold=True).pack(anchor='w', pady=self.px((0, 16)))
+        self.faq_items = []
+        questions = [
+            ('关闭窗口与退出', '点 X 收进托盘，计划继续执行。右键托盘选择“退出并停用定时限制”才会退出；下次打开需重新启用。'),
+            ('口令与本次放行', '启用前须备份并核对口令。锁屏输对口令后，本次整个时段放行，重启仍保留；下一次计划恢复限制。'),
+            ('后台程序会停止吗？', '不会关机或结束应用。下载、计算和未保存文件继续保持运行；正式限制期间固定开启快捷键保护。'),
+            ('什么时候提醒？', '提前提醒时间在“设置”页选择，支持 5、10、15、30 分钟及自定义 1–120 分钟。关闭提醒不会取消计划。'),
+            ('如何退出预览？', '输入 Sleepgate 退出预览，不区分大小写。预览不会自动结束，不拦截快捷键，也不改变真实放行记录；到点后真实限制会接管预览。'),
+        ]
+        for title, body in questions:
+            group = tk.Frame(help_body, bg=PAPER)
+            group.pack(fill='x', pady=self.px((0, 8)))
+            answer = self.label(group, body, 9, MUTED, wraplength=520, justify='left')
+            button = ttk.Button(group, text='＋ ' + title, style='Paper.Secondary.TButton')
+            button.pack(fill='x')
+            button.configure(command=lambda b=button, a=answer, t=title: self.toggle_faq(b, a, t))
+            group.bind('<Configure>', lambda e, a=answer: a.configure(wraplength=max(1, e.width - self.px(16))))
+            self.faq_items.append((button, answer))
+        self.label(help_body, f'SleepGate {VERSION} · 离线运行 · 免费', 9, MUTED).pack(anchor='w', pady=self.px((14, 6)))
+        self.label(help_body, '许可证：MIT；第三方完整许可证随发行包提供。', 9, MUTED, wraplength=520, justify='left').pack(anchor='w')
+        self.label(help_body, '数据位置：' + str(self.engine.directory), 9, MUTED, wraplength=520, justify='left').pack(anchor='w', pady=self.px((6, 0)))
+        for variable in (self.start, self.end, self.autostart, self.reminder_choice, self.custom_reminder):
+            variable.trace_add('write', self.settings_edited)
 
-        self.notice = self.label(area, '首次使用：先设应急口令，再保存并启用。', 9, MUTED, BG, wraplength=650, justify='left')
-        self.notice.pack(anchor='w', pady=self.px((13, 9)))
-        actions = tk.Frame(area, bg=BG)
-        actions.pack(fill='x')
-        self.save_button = ttk.Button(actions, text='保存设置', style='Primary.TButton', command=self.save)
-        self.save_button.pack(side='left')
-        ttk.Button(actions, text='预览锁屏', style='Secondary.TButton', command=self.start_preview).pack(side='left', padx=self.px(12))
-        # Reserve footer space before the expanding page, including on smaller displays.
-        actions.pack_configure(side='bottom', before=book)
-        self.notice.pack_configure(side='bottom', before=book)
-        for variable in (self.start, self.end, self.autostart):
-            variable.trace_add('write', lambda *args: self.refresh_settings_state())
+    def toggle_faq(self, button, answer, title):
+        if answer.winfo_manager():
+            answer.pack_forget()
+            button.configure(text='＋ ' + title)
+        else:
+            answer.pack(fill='x', padx=self.px(8), pady=self.px((8, 10)))
+            button.configure(text='− ' + title)
+
+    def notify(self, text, color=MUTED, page=None):
+        if page is None:
+            page = next(key for key, frame in self.pages.items() if str(frame) == self.book.select())
+        self.notices[page].configure(text=text, fg=color)
+
+    def open_setup(self):
+        self.book.select(self.pages['password' if not self.engine.config.get('password') else 'settings'])
+
+    def selected_reminder(self):
+        raw = self.custom_reminder.get() if self.reminder_choice.get() == '自定义' else self.reminder_choice.get().split(' ')[0]
+        if not raw.isascii() or not raw.isdigit() or not 1 <= int(raw) <= 120:
+            raise ValueError('提前提醒请输入 1—120 之间的整数分钟。')
+        return int(raw)
 
     def form_settings(self):
-        return dict(start=self.start.get(), end=self.end.get(),
-                    autostart=self.autostart.get())
+        return dict(start=self.start.get(), end=self.end.get(), autostart=self.autostart.get(),
+                    reminder_minutes=self.selected_reminder())
 
     def settings_changed(self):
-        saved = self.engine.config
-        return any(value != saved[key]
-                   for key, value in self.form_settings().items())
+        try:
+            return any(value != self.engine.config[key] for key, value in self.form_settings().items())
+        except ValueError:
+            return True  # Incomplete custom input is a draft, not a runtime error.
+
+    def settings_edited(self, *args):
+        self.reminder_error.configure(text='')
+        self.refresh_settings_state()
 
     def refresh_settings_state(self):
         enabled = self.engine.config['enabled']
-        self.plan_status.configure(text='定时限制：' + ('已启用' if enabled else '未启用'),
-                                   fg=GREEN if enabled else MUTED, bg=PALE if enabled else '#e8ece9')
         idle = enabled and not self.settings_changed()
-        self.save_button.configure(text='已启用' if idle else '保存设置', state='disabled' if idle else 'normal')
+        self.save_button.configure(text='已保存' if idle else ('保存修改' if enabled else '保存并启用'),
+                                   state='disabled' if idle else 'normal')
         self.disable_button.configure(state='normal' if enabled else 'disabled')
+        if enabled:
+            self.disable_button.pack(side='left', padx=self.px((12, 0)))
+        else:
+            self.disable_button.pack_forget()
+        self.home_button.configure(text='设置应急口令' if not self.engine.config.get('password') else ('调整计划' if enabled else '设置并启用'))
+        self.overnight_label.configure(text='次日' if self.end.get() < self.start.get() else '')
+        if self.reminder_choice.get() == '自定义':
+            self.custom_reminder_frame.pack(side='left', padx=self.px((12, 0)))
+        else:
+            self.custom_reminder_frame.pack_forget()
 
     def load_form(self):
         c = self.engine.config
         self.start.set(c['start'])
         self.end.set(c['end'])
         self.autostart.set(c['autostart'])
+        self.custom_reminder.set(str(c['reminder_minutes']))
+        self.reminder_choice.set(f"{c['reminder_minutes']} 分钟" if c['reminder_minutes'] in (5, 10, 15, 30) else '自定义')
         self.refresh_password()
         self.refresh_settings_state()
+        self.refresh_home(getattr(self, 'home_state', {'blocked': False, 'released': False, 'end': None}))
+
+    def refresh_home(self, state):
+        self.home_state = state
+        c = self.engine.config
+        suffix = '次日 ' if c['end'] < c['start'] else ''
+        self.home_time.configure(text=f"{c['start']} — {suffix}{c['end']}")
+        if not c['enabled']:
+            title, detail = '尚未启用', '设置应急口令后启用计划' if not c.get('password') else '计划已准备好，启用后每天执行'
+        elif state['blocked']:
+            title, detail = '正在限制', f"本次至 {state['end']:%H:%M}"
+        else:
+            now = self.engine.now()
+            upcoming = next_start(c, now)
+            day = '今天' if upcoming.date() == now.date() else '明天'
+            seconds = max(0, int((upcoming - now).total_seconds()))
+            hours, rest = divmod(seconds, 3600)
+            duration = f'{hours} 小时 {rest // 60} 分钟' if hours else (f'{rest // 60} 分钟' if rest >= 60 else f'{rest} 秒')
+            title = '本次已放行' if state['released'] else '计划已启用'
+            detail = f"{'下次恢复' if state['released'] else '下次开始'}：{day} {upcoming:%H:%M}\n还有 {duration}"
+        self.plan_status.configure(text=title, fg=GREEN if c['enabled'] else MUTED)
+        self.countdown_label.configure(text=detail)
 
     def refresh_password(self):
         record = self.engine.config.get('password')
@@ -706,7 +805,7 @@ class App:
             self.copy_password_button.configure(text='已复制')
             self.copy_reset = self.root.after(1800, self.reset_copy_feedback)
         except tk.TclError:
-            self.notice.configure(text='复制失败，请重试。', fg='#a34435')
+            self.notify('复制失败，请重试。', color='#a34435', page='password')
 
     def reset_copy_feedback(self):
         self.copy_reset = None
@@ -727,22 +826,29 @@ class App:
             candidate['password'] = record
             self.engine.save(candidate)
             self.refresh_password()
-            self.notice.configure(text='64 位口令已更新并保存，旧口令已失效。', fg=GREEN)
+            self.refresh_settings_state()
+            self.refresh_home(getattr(self, 'home_state', {'blocked': False, 'released': False, 'end': None}))
+            self.notify('64 位口令已更新并保存，旧口令已失效。', color=GREEN, page='password')
         except (ValueError, OSError):
-            self.notice.configure(text='口令更新失败，原口令仍然有效。请重试。', fg='#a34435')
+            self.notify('口令更新失败，原口令仍然有效。请重试。', color='#a34435', page='password')
 
     def save(self):
         if self.engine.config['enabled'] and not self.settings_changed():
             return
         try:
+            settings = self.form_settings()
+        except ValueError as error:
+            self.reminder_error.configure(text=str(error))
+            return
+        try:
             candidate = copy.deepcopy(self.engine.config)
-            candidate.update(self.form_settings(), enabled=True, keyboard_guard=True)
+            candidate.update(settings, enabled=True, keyboard_guard=True)
             from core import validate
             validate(candidate)
             if not candidate.get('password'):
                 raise ValueError('请先在“应急口令”点击“更新口令”，再保存设置。')
             if not self.confirm_save(candidate):
-                self.notice.configure(text='已取消保存，当前设置未改变。', fg=MUTED)
+                self.notify('已取消保存，当前设置未改变。', color=MUTED, page='settings')
                 return
             previous = copy.deepcopy(self.engine.config)
             self.engine.save(candidate)
@@ -753,11 +859,11 @@ class App:
                 self.engine.save(previous)
                 raise
             self.load_form()
-            self.notice.configure(text='设置已保存。' + ('定时限制已启用。' if candidate['enabled'] else '当前未启用限制。'), fg=GREEN)
+            self.notify('设置已保存。' + ('定时限制已启用。' if candidate['enabled'] else '当前未启用限制。'), color=GREEN, page='settings')
             self.tick(schedule=False)
         except (ValueError, OSError) as e:
             self.refresh_settings_state()
-            self.notice.configure(text=str(e), fg='#a34435')
+            self.notify(str(e), color='#a34435', page='settings')
 
     def confirm_save(self, candidate):
         return SaveConfirmation(self.root, self.ui_scale, candidate['password'],
@@ -771,10 +877,10 @@ class App:
             self._last_warning = None
             self.refresh_settings_state()
             self.tick(schedule=False)
-            self.notice.configure(text='定时限制已停用，时间计划和口令已保留。', fg=GREEN)
+            self.notify('定时限制已停用，时间计划和口令已保留。', color=GREEN, page='home')
         except (ValueError, OSError) as error:
             self.refresh_settings_state()
-            self.notice.configure(text='停用失败，原启用状态保留：' + str(error), fg='#a34435')
+            self.notify('停用失败，原启用状态保留：' + str(error), color='#a34435', page='home')
 
     def run_background(self):
         try:
@@ -783,7 +889,7 @@ class App:
             self.root.withdraw()
         except Exception as e:
             self.restore()
-            self.notice.configure(text='无法进入后台，窗口仍保持打开：' + str(e), fg='#a34435')
+            self.notify('无法进入后台，窗口仍保持打开：' + str(e), color='#a34435')
 
     def restore(self):
         self.root.deiconify()
@@ -809,7 +915,7 @@ class App:
             self.engine.disable()
         except (ValueError, OSError) as e:
             self.restore()
-            self.notice.configure(text='无法停用定时限制，程序仍在运行：' + str(e), fg='#a34435')
+            self.notify('无法停用定时限制，程序仍在运行：' + str(e), color='#a34435')
             return False
         self.shutdown()
         return True
@@ -874,9 +980,9 @@ class App:
 
     def update_warning(self):
         now = self.engine.now()
-        start = next_start(self.engine.config, now)
+        start = reminder_start(self.engine.config, now)
         seconds = (start - now).total_seconds() if start is not None else 0
-        due = 0 < seconds <= 300 and not self.lock_windows and not self._blocked
+        due = start is not None and not self.lock_windows and not self._blocked
         if self.warning_window is not None and (not due or self.warning_start != start):
             self.hide_warning()
         if due and start != self._last_warning and self.root.grab_current() is None:
@@ -967,7 +1073,7 @@ class App:
             if entry.get().strip().casefold() == 'sleepgate':
                 self.hide_lock()
                 self.restore()
-                self.notice.configure(text='预览已结束，定时设置和应急记录未改变。', fg=GREEN)
+                self.notify('预览已结束，定时设置和应急记录未改变。', color=GREEN, page='help')
             else:
                 self.lock_error('预览口令不正确，请输入 Sleepgate。')
                 entry.delete(0, 'end')
@@ -978,7 +1084,7 @@ class App:
             self._blocked = False
             self.hide_lock()
             self.root.deiconify()
-            self.notice.configure(text='本次时段已放行，不再限制；下一次计划会自动开始。', fg=GREEN)
+            self.notify('本次时段已放行，不再限制；下一次计划会自动开始。', color=GREEN, page='home')
         except (ValueError, OSError) as e:
             self.lock_error(str(e))
             entry.delete(0, 'end')
@@ -1004,14 +1110,11 @@ class App:
         try:
             state = self.engine.status()
             self._blocked = state['blocked']
-            c = self.engine.config
             self.refresh_settings_state()
             if self.preview and state['blocked']:
                 self.hide_lock()
             self.update_warning()
-            self.sidebar_time.configure(text=c['start'])
-            suffix = '次日 ' if c['end'] < c['start'] else ''
-            self.sidebar_end.configure(text='至' + suffix + c['end'])
+            self.refresh_home(state)
             if self.lock_windows and monitors() != self.lock_screens:
                 preview = self.preview
                 value = self.lock_entry.get() if self.lock_entry else ''
@@ -1020,28 +1123,23 @@ class App:
                 if self.lock_entry:
                     self.lock_entry.insert(0, value)
             if state['blocked']:
-                self.status_label.configure(text='正在限制')
-                self.countdown_label.configure(text=f'本次至 {state["end"]:%H:%M}\n输入口令可应急放行。')
                 if not self.lock_windows:
                     self.show_lock()
             elif state['released']:
-                self.status_label.configure(text='本次时段已放行')
-                self.countdown_label.configure(text='本次不再限制。\n下一次计划自动开始。')
                 if self.lock_windows and not self.preview:
                     self.hide_lock()
             else:
-                self.status_label.configure(text='计划已启用' if c['enabled'] else '尚未启用')
-                self.countdown_label.configure(text='到点自动限制。\n当前可正常使用。' if c['enabled'] else '设置好后，再保存启用。')
                 if self.lock_windows and not self.preview:
                     self.hide_lock()
             if self.lock_windows:
                 self.update_lock()
             if self.guard_error:
-                self.notice.configure(text='快捷键保护不可用：' + self.guard_error, fg='#a34435')
+                self.notify('快捷键保护不可用：' + self.guard_error, color='#a34435', page='home')
             self.last_exception = None
         except Exception as e:
             self.last_exception = str(e)
-            self.notice.configure(text='运行异常，请检查数据文件：' + str(e), fg='#a34435')
+            self.plan_status.configure(text='运行异常', fg='#a34435')
+            self.notify('运行异常，请检查数据文件：' + str(e), color='#a34435', page='home')
             self.log_exception()
         finally:
             if schedule and not self.closing:
@@ -1056,7 +1154,7 @@ class App:
             pass
 
     def callback_error(self, exc, value, tb):
-        self.notice.configure(text='操作失败：' + str(value), fg='#a34435')
+        self.notify('操作失败：' + str(value), color='#a34435')
         try:
             with (self.engine.directory / 'error.log').open('a', encoding='utf-8') as f:
                 traceback.print_exception(exc, value, tb, file=f)

@@ -119,5 +119,37 @@
     "unverified_backups_preserved": 2,
     "repeat_cleanup_candidates": 0
   },
-  "post_cleanup_source_and_install_hashes_match": true
+  "post_cleanup_source_and_install_hashes_match": true,
+  "development": {
+    "version": "0.4.0",
+    "phase": "source_implemented_graphical_acceptance_pending",
+    "timestamp_shanghai": "2026-12-11T22:42:25+08:00",
+    "policy_tests": {
+      "passed": true,
+      "tests": 37
+    },
+    "headless_controller_tests": {
+      "passed": true,
+      "tests": 13
+    },
+    "test_command": ".\\.venv\\Scripts\\python.exe -B -m unittest discover -s source\\tests -p test_*.py -v",
+    "syntax_checked_files": [
+      "source/app.py",
+      "source/core.py",
+      "source/checks.py",
+      "source/tests/test_policy.py",
+      "source/tests/test_app_headless.py",
+      "source/tests/ui_integration.py"
+    ],
+    "ui_tests_executed": false,
+    "screenshots_reviewed": false,
+    "graphical_acceptance": "pending_independent_desktop",
+    "application_rebuilt": false,
+    "release_published": false,
+    "application_redeployed": false,
+    "backups_cleaned": false,
+    "real_profile_modified": false,
+    "autostart_modified": false,
+    "last_deployed_version_from_prior_record": "0.3.2"
+  }
 }
