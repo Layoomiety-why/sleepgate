@@ -1,0 +1,27 @@
+{
+  "phase": "local_tools_verified",
+  "policy_tests": {
+    "passed": true,
+    "tests": 28
+  },
+  "retention_tests": {
+    "passed": true,
+    "tests": 28
+  },
+  "historical_packages": 11,
+  "isolated_self_checks": {
+    "0.2.0": 15,
+    "0.2.1": 15,
+    "0.2.2": 21,
+    "0.2.3": 22,
+    "0.2.4": 27,
+    "0.2.5": 27,
+    "0.2.6": 30,
+    "0.2.7": 30,
+    "0.2.8": 30,
+    "0.3.0": 33,
+    "0.3.1": 33
+  },
+  "application_rebuilt": false,
+  "application_redeployed": false
+}
