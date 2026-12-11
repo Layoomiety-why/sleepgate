@@ -13,6 +13,7 @@ import traceback
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox
+from tktimepicker import SpinTimePickerModern, constants as time_constants
 
 from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, minutes
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity, protect_password, unprotect_password
@@ -24,6 +25,7 @@ MUTED = '#67766f'
 GREEN = '#326a56'
 DARK = '#142d28'
 PALE = '#e8f0eb'
+INPUT_BG = '#f5f9f6'
 FONT = 'Microsoft YaHei UI'
 
 def setup_dpi():
@@ -58,38 +60,47 @@ class TimePicker(tk.Toplevel):
         px = lambda number: round(number * scale)
         title = tk.Label(self, text='选择' + caption, font=(FONT, 18, 'bold'), fg=INK, bg=BG)
         title.pack(anchor='w', padx=px(26), pady=(px(22), px(6)))
-        tk.Label(self, text='24 小时制 · 滚轮或上下键选择，精确到分钟', font=(FONT, 9), fg=MUTED, bg=BG).pack(anchor='w', padx=px(26))
-        self.preview_label = tk.Label(self, font=(FONT, 23, 'bold'), fg=GREEN, bg=BG)
-        self.preview_label.pack(pady=(px(16), px(12)))
-        card = tk.Frame(self, bg=PAPER, padx=px(22), pady=px(14))
-        card.pack(fill='x', padx=px(26))
-        self.hour_list = self.minute_list = None
-        for heading, count in [('小时', 24), ('分钟', 60)]:
-            column = tk.Frame(card, bg=PAPER)
-            column.pack(side='left', expand=True, padx=px(10))
-            tk.Label(column, text=heading, font=(FONT, 10), bg=PAPER, fg=MUTED).pack(pady=(0, px(8)))
-            row = tk.Frame(column, bg=PAPER)
-            row.pack()
-            choices = tk.Listbox(row, height=5, width=5, font=(FONT, 20), selectmode='browse', exportselection=False,
-                                 bg='#f8faf9', fg=INK, selectbackground=GREEN, selectforeground='white',
-                                 activestyle='none', borderwidth=0, highlightthickness=0)
-            choices.pack(side='left')
-            for number in range(count):
-                choices.insert('end', f'  {number:02d}')
-            scrollbar = ttk.Scrollbar(row, orient='vertical', command=choices.yview)
-            scrollbar.pack(side='right', fill='y')
-            choices.configure(yscrollcommand=scrollbar.set)
-            choices.bind('<<ListboxSelect>>', lambda event: self.update_preview())
-            choices.bind('<MouseWheel>', lambda event, widget=choices: self.step(widget, 0 if event.delta == 0 else -int(event.delta / 120) or (-1 if event.delta > 0 else 1)))
-            choices.bind('<Up>', lambda event, widget=choices: self.step(widget, -1))
-            choices.bind('<Down>', lambda event, widget=choices: self.step(widget, 1))
-            if count == 24:
-                self.hour_list = choices
-            else:
-                self.minute_list = choices
+        tk.Label(self, text='24 小时制 · 用加减按钮、滚轮或上下键调整', font=(FONT, 9), fg=MUTED, bg=BG).pack(anchor='w', padx=px(26))
+        self.preview_label = tk.Label(self, font=(FONT, 11), fg=GREEN, bg=BG)
+        self.picker = SpinTimePickerModern(self)
+        self.picker.configure(bg=BG)
+        self.picker.addAll(time_constants.HOURS24)
+        # Keep upstream's value/selection behavior behind this small adapter.
+        self.hour_field, self.minute_field = self.picker._24HrsTime, self.picker._minutes
+        for field in (self.hour_field, self.minute_field, self.picker._separator):
+            field.pack_forget()
+        self.adjust_buttons = {}
+        for column, heading, field in ((0, '小时', self.hour_field), (2, '分钟', self.minute_field)):
+            card = ttk.Frame(self.picker, style='TimeCard.TFrame', padding=px(18))
+            card.grid(row=0, column=column, sticky='nsew')
+            tk.Label(card, text=heading, font=(FONT, 10), fg=MUTED, bg=PALE).pack()
+            field.configure(font=(FONT, 34, 'bold'), bg=PALE, fg=GREEN, width=3, pady=px(10),
+                            hoverbg=PALE, hovercolor=GREEN, clickedbg=PALE, clickedcolor=GREEN,
+                            takefocus=True, cursor='hand2')
+            field.setDefault()
+            field.pack(in_=card)
+            field.lift()
+            controls = tk.Frame(card, bg=PALE)
+            controls.pack(pady=(px(4), 0))
+            for text, amount in (('−', -1), ('+', 1)):
+                button = ttk.Button(controls, text=text, width=3, style='TimeControl.Secondary.TButton',
+                                    command=lambda widget=field, delta=amount: self.step(widget, delta))
+                button.pack(side='left', padx=px(3))
+                self.adjust_buttons[(column // 2, amount)] = button
+            field.bind('<<valueChanged>>', lambda event: self.update_preview(), add='+')
+            field.bind('<MouseWheel>', lambda event, widget=field: self.wheel(widget, event.delta))
+            field.bind('<Up>', lambda event, widget=field: self.step(widget, 1))
+            field.bind('<Down>', lambda event, widget=field: self.step(widget, -1))
+            field.unbind('<KeyRelease>')
+            field.bind('<FocusIn>', lambda event, panel=card: panel.state(['focus']), add='+')
+            field.bind('<FocusOut>', lambda event, panel=card: panel.state(['!focus']), add='+')
+        self.picker._separator.configure(font=(FONT, 24), bg=BG, fg=MUTED, padx=px(10))
+        self.picker._separator.grid(row=0, column=1)
+        self.picker.pack(padx=px(26), pady=(px(24), px(16)))
+        self.preview_label.pack()
         total = minutes(value)
-        self.select(self.hour_list, total // 60)
-        self.select(self.minute_list, total % 60)
+        self.select(self.hour_field, total // 60)
+        self.select(self.minute_field, total % 60)
         self.update_preview()
         tk.Label(self, text='00:00 是午夜，12:00 是中午。', font=(FONT, 9), fg=MUTED, bg=BG).pack(anchor='w', padx=px(26), pady=px(14))
         actions = tk.Frame(self, bg=BG)
@@ -106,24 +117,27 @@ class TimePicker(tk.Toplevel):
         self.geometry(f'{width}x{height}{x:+d}{y:+d}')
 
     def select(self, widget, index):
-        widget.selection_clear(0, 'end')
-        widget.selection_set(index)
-        widget.activate(index)
-        widget.yview_moveto(max(0, index - 2) / widget.size())
-        widget.see(index)
+        widget.setValue(index)
 
     def step(self, widget, amount):
-        self.select(widget, (int(widget.curselection()[0]) + amount) % widget.size())
+        limit = 24 if widget is self.hour_field else 60
+        self.select(widget, (int(widget.value()) + amount) % limit)
         self.update_preview()
+        widget.focus_set()
+        return 'break'
+
+    def wheel(self, widget, delta):
+        if delta:
+            self.step(widget, int(delta / 120) or (1 if delta > 0 else -1))
         return 'break'
 
     def value(self):
-        return f'{int(self.hour_list.curselection()[0]):02d}:{int(self.minute_list.curselection()[0]):02d}'
+        return f'{self.picker.hours():02d}:{self.picker.minutes():02d}'
 
     def update_preview(self):
-        if self.hour_list is None or self.minute_list is None or not self.hour_list.curselection() or not self.minute_list.curselection():
-            return
-        hour = int(self.hour_list.curselection()[0])
+        hour = self.picker.hours()
+        self.hour_field.configure(text=f'{hour:02d}')
+        self.minute_field.configure(text=f'{self.picker.minutes():02d}')
         period = '午夜' if hour == 0 else '中午' if hour == 12 else '凌晨' if hour < 6 else '上午' if hour < 12 else '下午' if hour < 18 else '晚上'
         self.preview_label.configure(text=self.value() + ' · ' + period)
 
@@ -131,7 +145,7 @@ class TimePicker(tk.Toplevel):
         self.deiconify()
         self.wait_visibility()
         self.grab_set()
-        self.hour_list.focus_set()
+        self.hour_field.focus_set()
         self.wait_window()
         return self.result
 
@@ -142,6 +156,97 @@ class TimePicker(tk.Toplevel):
     def cancel(self):
         self.grab_release()
         self.destroy()
+
+
+class PasswordInput(ttk.Frame):
+    """Visible, wrapping input with the Entry operations used by the lock UI."""
+    def __init__(self, parent, scale, on_submit):
+        self.px = lambda value: round(value * scale)
+        super().__init__(parent, style='PasswordCard.TFrame', padding=self.px(16))
+        self.pack_propagate(False)
+        self.on_submit = on_submit
+        self.password_font = tkfont.Font(root=self, family='Consolas', size=12)
+        self.reflow_job = None
+        self.text = tk.Text(self, font=self.password_font, bg=INPUT_BG, fg=INK,
+                            insertbackground=GREEN, selectbackground=GREEN, selectforeground='white',
+                            wrap='char', height=1, width=1, borderwidth=0, highlightthickness=0,
+                            padx=0, pady=0, undo=True)
+        self.counter = tk.Label(self, text='已输入 0 位', font=(FONT, 9), bg=INPUT_BG, fg=MUTED, anchor='w')
+        self.counter.pack(side='bottom', fill='x', pady=(self.px(8), 0))
+        self.text.pack(side='top', fill='both', expand=True)
+        self.text.bind('<<Modified>>', self.changed)
+        self.text.bind('<Configure>', self.schedule_reflow)
+        self.text.bind('<FocusIn>', lambda event: self.state(['focus']))
+        self.text.bind('<FocusOut>', lambda event: self.state(['!focus']))
+        self.text.bind('<Return>', self.submit)
+        self.text.bind('<KP_Enter>', self.submit)
+        self.text.bind('<Control-a>', self.select_all)
+        self.text.bind('<Control-A>', self.select_all)
+        self.bind('<Destroy>', self.destroyed, add='+')
+        self.configure(height=self.px(64))
+
+    def index(self, index):
+        return 'end-1c' if index == 'end' else f'1.0+{int(index)}c'
+
+    def get(self):
+        return self.text.get('1.0', 'end-1c')
+
+    def insert(self, index, value):
+        self.text.insert(self.index(index), value)
+
+    def delete(self, first, last=None):
+        self.text.delete(self.index(first), 'end' if last == 'end' else (self.index(last) if last is not None else None))
+        if not self.get():
+            self.text.edit_reset()
+
+    def focus_set(self):
+        self.text.focus_set()
+
+    def focus_force(self):
+        self.text.focus_force()
+
+    def event_generate(self, sequence, **kwargs):
+        return self.text.event_generate(sequence, **kwargs)
+
+    def select_all(self, event=None):
+        self.text.tag_add('sel', '1.0', 'end-1c')
+        self.text.mark_set('insert', 'end-1c')
+        return 'break'
+
+    def submit(self, event=None):
+        self.on_submit(self)
+        return 'break'
+
+    def changed(self, event=None):
+        if self.text.edit_modified():
+            self.text.edit_modified(False)
+            self.counter.configure(text=f'已输入 {len(self.get())} 位')
+            self.schedule_reflow()
+
+    def schedule_reflow(self, event=None):
+        if self.reflow_job is None:
+            self.reflow_job = self.after_idle(self.reflow)
+
+    def reflow(self):
+        self.reflow_job = None
+        width = self.text.winfo_width()
+        if width <= 1:
+            return
+        # Wrapping is visual; the original string is passed to authentication.
+        lines = self.text.count('1.0', 'end-1c', 'displaylines') or (0,)
+        capacity = max(1, width // self.password_font.measure('M'))
+        max_rows = max(3, math.ceil(64 / capacity))
+        rows = min(max_rows, lines[0] + 1)
+        height = rows * self.password_font.metrics('linespace') + self.counter.winfo_reqheight() + self.px(40)
+        if self.winfo_reqheight() != height:
+            self.configure(height=height)
+        if len(self.get()) <= 64:
+            self.text.yview_moveto(0)
+
+    def destroyed(self, event):
+        if event.widget is self and self.reflow_job is not None:
+            self.after_cancel(self.reflow_job)
+            self.reflow_job = None
 
 
 class SaveConfirmation(tk.Toplevel):
@@ -221,6 +326,7 @@ class App:
         self.engine = engine
         self.safe_test = safe_test
         self.closing = False
+        self.jobs = set()
         self.tray = None
         self.events = queue.Queue()
         self.reopen_event = reopen_event
@@ -260,9 +366,18 @@ class App:
         self.load_form()
         self.taskbar_identity = window_app_identity(root, APP_USER_MODEL_ID)
         if background:
-            root.after(100, self.run_background)
-        root.after(300, self.tick)
-        root.after(150, self.poll_events)
+            self.later(100, self.run_background)
+        self.later(300, self.tick)
+        self.later(150, self.poll_events)
+
+    def later(self, delay, callback):
+        def run():
+            self.jobs.discard(job)
+            if not self.closing:
+                callback()
+        job = self.root.after(delay, run)
+        self.jobs.add(job)
+        return job
 
     def px(self, value):
         if isinstance(value, tuple):
@@ -355,6 +470,14 @@ class App:
                 style.map(f'{prefix}.{name}.TButton', background=[('disabled', background), ('!disabled', background)])
         style.configure('Time.Secondary.TButton', background=PAPER, font=(FONT, 20), padding=self.px((14, 10)))
         style.map('Time.Secondary.TButton', background=[('disabled', PAPER), ('!disabled', PAPER)])
+        for name, surrounding, fill in (('TimeCard', BG, PALE), ('PasswordCard', DARK, INPUT_BG)):
+            element = 'SleepGate.' + name
+            style.element_create(element, 'image', rounded(fill), ('focus', rounded(fill, GREEN)),
+                                 border=self.px(8), padding=0, sticky='nsew')
+            style.layout(name + '.TFrame', [(element, {'sticky': 'nsew'})])
+            style.configure(name + '.TFrame', background=surrounding)
+        style.configure('TimeControl.Secondary.TButton', font=(FONT, 13), padding=self.px((8, 5)))
+        style.map('TimeControl.Secondary.TButton', background=[('disabled', PALE), ('!disabled', PALE)])
 
     def label(self, parent, text, size=10, color=INK, bg=PAPER, bold=False, **kwargs):
         if 'wraplength' in kwargs:
@@ -618,7 +741,7 @@ class App:
             elif event == 'quit':
                 self.quit()
         if not self.closing:
-            self.root.after(150, self.poll_events)
+            self.later(150, self.poll_events)
 
     def quit(self):
         try:
@@ -634,6 +757,9 @@ class App:
         if self.closing:
             return
         self.closing = True
+        for job in self.jobs:
+            self.root.after_cancel(job)
+        self.jobs.clear()
         if self.copy_reset is not None:
             self.root.after_cancel(self.copy_reset)
             self.copy_reset = None
@@ -723,30 +849,34 @@ class App:
             win.protocol('WM_DELETE_WINDOW', lambda: None)
             win.bind('<Escape>', lambda e: 'break')
             win.bind('<Alt-F4>', lambda e: 'break')
+            preferred = tkfont.Font(root=self.root, family='Consolas', size=12).measure('M' * 64) + self.px(48)
+            content_width = min(max(preferred, self.px(620)), width - self.px(64))
+            compact = width < self.px(760) or height < self.px(620)
+            gap = lambda value: self.px(round(value * (0.55 if compact else 1)))
+            wrap = content_width / self.ui_scale - 16
             content = tk.Frame(win, bg=DARK)
-            content.place(relx=0.5, rely=0.5, anchor='center')
-            self.label(content, 'S L E E P G A T E', 10, '#a4bcad', DARK).pack(pady=self.px((0, 22)))
+            content.place(relx=0.5, rely=0.5, anchor='center', width=content_width)
+            self.label(content, 'S L E E P G A T E', 9 if compact else 10, '#a4bcad', DARK).pack(pady=(0, gap(22)))
             if preview:
-                self.label(content, '锁屏预览', 11, '#d6dfa8', DARK, True).pack(pady=self.px((0, 18)))
-            self.label(content, '今天就到这里。', 34, '#f5f0d7', DARK, True).pack()
-            self.label(content, '电脑替你守住时间，接下来安心休息。', 12, '#bbcec3', DARK).pack(pady=self.px((17, 18)))
-            label = self.label(content, '', 11, '#d6dfa8', DARK)
-            label.pack(pady=self.px((0, 20)))
+                self.label(content, '锁屏预览', 10 if compact else 11, '#d6dfa8', DARK, True).pack(pady=(0, gap(18)))
+            self.label(content, '今天就到这里。', 24 if compact else 34, '#f5f0d7', DARK, True, wraplength=wrap).pack()
+            self.label(content, '电脑替你守住时间，接下来安心休息。', 10 if compact else 12, '#bbcec3', DARK, wraplength=wrap).pack(pady=(gap(17), gap(18)))
+            label = self.label(content, '', 9 if compact else 11, '#d6dfa8', DARK, wraplength=wrap)
+            label.pack(pady=(0, gap(20)))
             self.lock_status.append(label)
             if index == 0:
                 hint = '输入 Sleepgate 退出预览' if preview else '输入口令，本次时段不再限制；下次计划自动恢复。'
-                self.label(content, hint, 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
-                entry = ttk.Entry(content, show='', width=40, font=(FONT, 12))
+                self.label(content, hint, 9 if compact else 10, '#bbcec3', DARK, wraplength=wrap).pack(pady=(0, gap(10)))
+                entry = PasswordInput(content, self.ui_scale, self.unlock_current_window)
                 self.lock_entry = entry
-                entry.pack(ipady=self.px(3))
-                entry.bind('<Return>', lambda e, field=entry: self.unlock_current_window(field))
-                error = self.label(content, '', 9, '#ffc7aa', DARK, wraplength=600)
-                error.pack(pady=self.px((8, 8)))
+                entry.pack(fill='x')
+                error = self.label(content, '', 9, '#ffc7aa', DARK, wraplength=wrap)
+                error.pack(pady=(gap(8), gap(8)))
                 self.lock_errors.append(error)
                 ttk.Button(content, text='解锁预览' if preview else '解锁本次时段', style='Lock.Primary.TButton', command=lambda f=entry: self.unlock_current_window(f)).pack()
-                win.after(150, entry.focus_force)
+                self.later(150, lambda field=entry: field.focus_force() if field.winfo_exists() else None)
             else:
-                self.label(content, '请在主锁屏窗口输入' + (' Sleepgate 退出预览。' if preview else '应急口令。'), 10, '#bbcec3', DARK).pack()
+                self.label(content, '请在主锁屏窗口输入' + (' Sleepgate 退出预览。' if preview else '应急口令。'), 10, '#bbcec3', DARK, wraplength=wrap).pack()
             position_overlay(win, (x, y, width, height))
         self.update_lock()
 
@@ -823,8 +953,11 @@ class App:
             self.sidebar_end.configure(text='至' + suffix + c['end'])
             if self.lock_windows and monitors() != self.lock_screens:
                 preview = self.preview
+                value = self.lock_entry.get() if self.lock_entry else ''
                 self.hide_lock()
                 self.show_lock(preview=preview)
+                if self.lock_entry:
+                    self.lock_entry.insert(0, value)
             if state['blocked']:
                 self.status_label.configure(text='正在限制')
                 self.countdown_label.configure(text=f'本次至 {state["end"]:%H:%M}\n输入口令可应急放行。')
@@ -851,7 +984,7 @@ class App:
             self.log_exception()
         finally:
             if schedule and not self.closing:
-                self.root.after(700, self.tick)
+                self.later(700, self.tick)
 
     def log_exception(self):
         try:
@@ -897,7 +1030,7 @@ def main():
         app = App(root, engine, background=args.background, reopen_event=singleton)
         root.deiconify()
         if args.preview:
-            root.after(150, app.start_preview)
+            app.later(150, app.start_preview)
         root.mainloop()
         singleton.close()
     except Exception as e:

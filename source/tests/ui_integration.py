@@ -11,13 +11,13 @@ from unittest.mock import patch
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import App, SaveConfirmation, TimePicker, setup_dpi
+from app import App, PasswordInput, SaveConfirmation, TimePicker, setup_dpi
 from core import VERSION, Engine, hash_password, verify_password
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, current_app_identity, monitors, position_overlay, set_app_identity, window_app_identity, unprotect_password
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'visible-input-0.2.8'
+OUTPUT = BASE / 'verification' / 'ui-upgrade-0.3.0'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -96,29 +96,50 @@ def choose_time(app, index, hour, minute, cancel=False):
     variable = (app.start, app.end)[index]
     before = variable.get()
     results = []
+    failures = []
     def respond():
-        dialog = next(w for w in app.root.winfo_children() if isinstance(w, TimePicker))
-        check('picker_opens_with_current_value', dialog.value() == before)
-        dialog.select(dialog.hour_list, 23)
-        dialog.step(dialog.hour_list, 1)
-        check('picker_hour_wraps_to_midnight', int(dialog.hour_list.curselection()[0]) == 0)
-        dialog.select(dialog.minute_list, 59)
-        dialog.step(dialog.minute_list, 1)
-        check('picker_minute_wraps_to_zero', int(dialog.minute_list.curselection()[0]) == 0)
-        dialog.select(dialog.hour_list, hour)
-        dialog.select(dialog.minute_list, minute)
-        dialog.update_preview()
-        if hour in (0, 12):
-            check('picker_midnight_or_noon_is_explicit', ('午夜' if hour == 0 else '中午') in dialog.preview_label.cget('text'))
-        if index == 0 and not cancel:
-            capture(dialog, 'midnight-time-picker-preview.png' if hour == 0 else 'time-picker-preview.png')
-        if cancel:
-            app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
-        else:
-            dialog.confirm()
-        results.append(dialog.result)
+        dialog = None
+        try:
+            dialog = next(w for w in app.root.winfo_children() if isinstance(w, TimePicker))
+            check('picker_opens_with_current_value', dialog.value() == before)
+            check('picker_uses_open_source_modern_component', type(dialog.picker).__name__ == 'SpinTimePickerModern')
+            check('picker_has_no_legacy_list_or_scrollbar', not any(w.winfo_class() in ('Listbox', 'Scrollbar', 'TScrollbar') for w in widgets(dialog)))
+            dialog.select(dialog.hour_field, 23)
+            dialog.adjust_buttons[(0, 1)].invoke()
+            check('picker_hour_wraps_to_midnight', dialog.picker.hours() == 0)
+            dialog.select(dialog.minute_field, 59)
+            dialog.adjust_buttons[(1, 1)].invoke()
+            check('picker_minute_wraps_to_zero_without_carry', dialog.picker.minutes() == 0 and dialog.picker.hours() == 0)
+            dialog.adjust_buttons[(1, -1)].invoke()
+            check('picker_decrement_wraps_back', dialog.picker.minutes() == 59)
+            dialog.hour_field.focus_force()
+            dialog.update()
+            dialog.hour_field.event_generate('<MouseWheel>', delta=-120)
+            check('picker_wheel_adjusts_hour', dialog.picker.hours() == 23)
+            dialog.hour_field.focus_force()
+            dialog.update()
+            dialog.hour_field.event_generate('<Up>')
+            check('picker_keyboard_adjusts_hour', dialog.picker.hours() == 0)
+            dialog.select(dialog.hour_field, hour)
+            dialog.select(dialog.minute_field, minute)
+            dialog.update_preview()
+            if hour in (0, 12):
+                check('picker_midnight_or_noon_is_explicit', ('午夜' if hour == 0 else '中午') in dialog.preview_label.cget('text'))
+            if index == 0 and not cancel:
+                capture(dialog, 'midnight-time-picker-preview.png' if hour == 0 else 'time-picker-preview.png')
+            if cancel:
+                app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
+            else:
+                dialog.confirm()
+            results.append(dialog.result)
+        except BaseException as error:
+            failures.append(error)
+            if dialog is not None and dialog.winfo_exists():
+                dialog.cancel()
     app.root.after(100, respond)
     app.time_buttons[index].invoke()
+    if failures:
+        raise failures[0]
     check('time_picker_cancel_keeps_form' if cancel else 'time_picker_applies_exact_minute',
           variable.get() == (before if cancel else f'{hour:02d}:{minute:02d}'))
     check('time_picker_does_not_save_settings', not (app.engine.directory / 'config.json').exists())
@@ -355,7 +376,9 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('minimized_timer_automatically_creates_lock', wait_until(root, lambda: len(app.lock_windows) == len(monitors()) and app._blocked))
         check_coverage(app, 'scheduled', monitors())
         app.lock_entry.insert(0, TEST_PASSWORD)
-        check('scheduled_password_input_is_visible', app.lock_entry.cget('show') == '' and app.lock_entry.get() == TEST_PASSWORD)
+        check('scheduled_password_input_is_visible', app.lock_entry.text.winfo_class() == 'Text' and app.lock_entry.get() == TEST_PASSWORD)
+        root.update()
+        check('scheduled_all_64_characters_visible', app.lock_entry.text.bbox('1.0') is not None and app.lock_entry.text.bbox('1.63') is not None)
         capture(app.lock_windows[0], 'scheduled-lock-preview.png')
         app.lock_entry.delete(0, 'end')
         entry = tk.Entry(root)
@@ -388,10 +411,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check_coverage(app, 'preview', monitors())
         app.lock_entry.insert(0, 'Sleepgate')
-        check('preview_password_input_is_visible', app.lock_entry.cget('show') == '' and app.lock_entry.get() == 'Sleepgate')
+        check('preview_password_input_is_visible', app.lock_entry.get() == 'Sleepgate')
         capture(app.lock_windows[0], 'lock-preview.png')
         app.lock_entry.delete(0, 'end')
-        check('preview_has_real_password_entry', app.preview and app.lock_entry.winfo_class() == 'TEntry')
+        check('preview_has_real_password_entry', app.preview and isinstance(app.lock_entry, PasswordInput))
         check('preview_mark_and_password_hint_visible', {'锁屏预览', '输入 Sleepgate 退出预览'}.issubset({w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'Label'}))
         check('preview_has_no_end_button', not any('结束预览' in w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'TButton'))
         preview_config = (Path(td) / 'config.json').read_bytes()
@@ -432,7 +455,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         with patch('app.monitors', return_value=synthetic):
             app.start_preview()
             check_coverage(app, 'simulated_negative_secondary', synthetic)
-            check('preview_only_primary_has_input', sum(w.winfo_class() == 'TEntry' for win in app.lock_windows for w in widgets(win)) == 1)
+            check('preview_only_primary_has_input', sum(w.winfo_class() == 'Text' for win in app.lock_windows for w in widgets(win)) == 1)
             app.lock_windows[1].focus_force()
             root.update()
             app.lock_windows[1].event_generate('<Escape>')
@@ -547,6 +570,80 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         except tk.TclError:
             pass  # The explicit-exit test already destroyed the application.
         app.shutdown()
+        check('shutdown_cancels_pending_callbacks', not app.jobs)
+
+for scale in (1.0, 1.5, 2.0):
+    with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
+        root = tk.Tk()
+        px = lambda value: round(value * scale)
+        screens = [(0, 0, px(1200), px(800))]
+        with patch('app.desktop_layout', return_value=(scale, (0, 0, 2880, 1704))), patch('app.monitors', side_effect=lambda: list(screens)):
+            probe = App(root, Engine(td), safe_test=True)
+            try:
+                root.update()
+                try:
+                    old_clipboard = root.clipboard_get()
+                except tk.TclError:
+                    old_clipboard = None
+                dialog = TimePicker(root, '00:00', '开始时间', scale)
+                dialog.deiconify()
+                root.update()
+                check('dpi_picker_uses_padded_digits', dialog.hour_field.cget('text') == '00' and dialog.minute_field.cget('text') == '00')
+                capture(dialog, f'time-picker-{int(scale * 100)}.png')
+                dialog.cancel()
+                root.withdraw()
+                probe.show_lock(preview=True)
+                root.update()
+                field = probe.lock_entry
+                value = TEST_PASSWORD
+                check('layout_test_uses_64_characters', len(value) == 64)
+                for char in value:
+                    field.insert('end', char)
+                    root.update()
+                check('typed_64_characters_unchanged', field.get() == value)
+                check('wide_input_is_one_line', (field.text.count('1.0', 'end-1c', 'displaylines') or (0,))[0] == 0)
+                check('wide_first_and_last_characters_visible', field.text.bbox('1.0') is not None and field.text.bbox('1.63') is not None)
+                check('input_counter_matches_length', field.counter.cget('text') == '已输入 64 位')
+                field.focus_force()
+                root.update()
+                field.text.event_generate('<Control-a>')
+                field.text.event_generate('<<Copy>>')
+                root.update()
+                check('copy_has_no_visual_wrap_characters', root.clipboard_get() == value)
+                field.text.event_generate('<<Paste>>')
+                root.update()
+                check('paste_replaces_selection_without_truncation', field.get() == value)
+                field.delete(0, 1)
+                field.insert(0, value[0])
+                root.update()
+                check('editing_keeps_password_order', field.get() == value)
+                capture(probe.lock_windows[0], f'wide-password-{int(scale * 100)}.png')
+                screens[:] = [(0, 0, px(470), px(640))]
+                probe.tick(schedule=False)
+                root.update()
+                field = probe.lock_entry
+                check('relayout_preserves_entered_password', field.get() == value)
+                check('narrow_input_wraps_into_multiple_lines', (field.text.count('1.0', 'end-1c', 'displaylines') or (0,))[0] >= 1)
+                check('narrow_first_and_last_characters_visible', field.text.bbox('1.0') is not None and field.text.bbox('1.63') is not None)
+                check('narrow_no_vertical_scroll_for_64', field.text.yview() == (0.0, 1.0))
+                check('wrapping_does_not_change_password', field.get() == value and '\n' not in field.get())
+                button = next(w for w in widgets(probe.lock_windows[0]) if w.winfo_class() == 'TButton' and w.cget('text') == '解锁预览')
+                check('narrow_input_and_unlock_button_fit_screen', field.winfo_rooty() >= 0 and button.winfo_rooty() + button.winfo_height() <= screens[0][3])
+                capture(probe.lock_windows[0], f'narrow-password-{int(scale * 100)}.png')
+                field.delete(0, 'end')
+                field.insert(0, 'Sleepgate')
+                field.focus_force()
+                root.update()
+                field.event_generate('<Return>')
+                root.update()
+                check('adaptive_input_enter_submits_preview', not probe.lock_windows and not probe.preview)
+                check('layout_probe_did_not_write_configuration', not (Path(td) / 'config.json').exists())
+            finally:
+                root.clipboard_clear()
+                if old_clipboard is not None:
+                    root.clipboard_append(old_clipboard)
+                probe.shutdown()
+                check('layout_probe_cancels_pending_callbacks', not probe.jobs)
 
 (OUTPUT / 'ui-verification.json').write_text(json.dumps({'passed': True, 'version': VERSION, 'safe_test': True, 'app_user_model_id': current_app_identity(), 'monitors': monitors(), 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
 print(json.dumps({'passed': True, 'checks': len(report)}, ensure_ascii=False))

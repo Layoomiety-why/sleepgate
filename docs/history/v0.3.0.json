@@ -1,0 +1,25 @@
+{
+  "version": "0.3.0",
+  "original_deployment_shanghai": "20261211-201511",
+  "source_sha256": {
+    "app.py": "220734f9e0e4e4e6207c4e92ecb320ad3364452a62e7ad51f33ebacae708c9ea",
+    "build.ps1": "c85258ab39aaebcfb0b2b0a1893ba7d8a2ae58a177bd1e3af408b4ddce199fd4",
+    "checks.py": "e860002eb8b633bf39e7cf6a96b361d11a9707355efbf928dab19061eb61821c",
+    "core.py": "4b9e150a9600f1eca16d4affb44f3739a7f38252819503d255480e2e592cfc57",
+    "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+    "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+    "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+    "README.md": "bba15c0ca2ffe9027802731b7dbf27cead852ee125f71b769f41dc38355cc565",
+    "THIRD_PARTY_NOTICES.txt": "1b2c40e2ad4129290fd95a2483a9da62626e94af82d2b4f5563ce692156e559b",
+    "TKTIMEPICKER_LICENSE.txt": "95312082aedf90d5cdb15ce5a7ffd0217d31ad6c4aafa42e8297aa2ce2f4c038",
+    "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+    "tests/ui_integration.py": "6dec396a6196385a7ff23333055e71a018838d4ab23efaee6163675af867c9b3"
+  },
+  "exe_sha256": "35d2a910560177ea05bf2ec0c9c4b9271ee6599a079b7a6dd8e0606727189a13",
+  "historical_import": true,
+  "original_evidence": "ui-upgrade-0.3.0",
+  "historical_tests": {
+    "ui_checks": 264,
+    "exe_checks": 33
+  }
+}

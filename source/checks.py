@@ -21,6 +21,12 @@ def run_checks(base_directory=None):
                 raise AssertionError(name)
             results.append({'name': name, 'passed': True})
         try:
+            from importlib.metadata import version
+            from tktimepicker import SpinTimePickerModern, constants
+            check('timepicker_dependency_version', version('tkTimePicker') == '2.0.2')
+            check('timepicker_modern_24_hour_available', SpinTimePickerModern.__name__ == 'SpinTimePickerModern' and constants.HOURS24 == 1)
+            license_path = Path(__file__).with_name('TKTIMEPICKER_LICENSE.txt')
+            check('timepicker_license_included', license_path.is_file() and 'Copyright (c) 2021 Paul' in license_path.read_text(encoding='utf-8'))
             from platform_windows import APP_USER_MODEL_ID, current_app_identity, set_app_identity, protect_password, unprotect_password
             set_app_identity()
             check('independent_taskbar_identity', current_app_identity() == APP_USER_MODEL_ID)

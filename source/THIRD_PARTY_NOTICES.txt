@@ -13,6 +13,10 @@ PyInstaller license: https://pyinstaller.org/en/stable/license.html
 The Windows system tray uses pystray 0.19.5 (LGPL-3.0) and Pillow 11.3.0
 (MIT-CMU), with six 1.17.0 (MIT). These are included in the Windows package.
 Their licenses are included in the delivery's licenses folder.
+The time selection UI uses tkTimePicker 2.0.2 (MIT), copyright 2021 Paul.
+Its full license is included as source/TKTIMEPICKER_LICENSE.txt, in the EXE,
+and as licenses/tkTimePicker-MIT.txt in the installed delivery.
+Project: https://github.com/PaulleDemon/tkTimePicker
 PyInstaller's hooks/contrib and build dependencies are build tools, not
 application features.
 
