@@ -14,8 +14,8 @@ import traceback
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password, verify_password, next_start, minutes
-from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity
+from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, minutes
+from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity, protect_password, unprotect_password
 
 BG = '#f2f5f3'
 PAPER = '#ffffff'
@@ -145,12 +145,11 @@ class TimePicker(tk.Toplevel):
 
 
 class SaveConfirmation(tk.Toplevel):
-    """Check that the user can retrieve the password that will take effect."""
-    def __init__(self, parent, record, replacing, scale):
+    """Acknowledge the password backup without asking the user to retype it."""
+    def __init__(self, parent, scale):
         super().__init__(parent)
         self.withdraw()
         self.parent = parent
-        self.record = record
         self.result = False
         self.title('保存前确认')
         self.transient(parent)
@@ -166,31 +165,19 @@ class SaveConfirmation(tk.Toplevel):
         header = tk.Frame(self, bg=BG)
         header.pack(fill='x', padx=px(28), pady=(px(24), px(18)))
         label(header, '保存之前，先留好口令', 18, bg=BG, bold=True).pack(anchor='w')
-        label(header, '先备份，再核对。确认后才会写入设置。', 10, MUTED, BG).pack(anchor='w', pady=(px(7), 0))
+        label(header, '确认已备份后保存，无需再次输入口令。', 10, MUTED, BG).pack(anchor='w', pady=(px(7), 0))
         card = tk.Frame(self, bg=PAPER, padx=px(22), pady=px(20))
         card.pack(fill='x', padx=px(28))
-        label(card, '01  把口令保存在其他地方', 11, GREEN, bold=True).pack(anchor='w')
-        label(card, '请先保存到手机、密码管理器或其他可找回的位置。\n软件只保存摘要，无法替你找回原文。',
+        label(card, '把口令保存在其他地方', 11, GREEN, bold=True).pack(anchor='w')
+        label(card, '可在“应急口令”页查看和复制当前口令，\n保存到手机、密码管理器或其他可找回的位置。',
               9, MUTED).pack(anchor='w', pady=(px(8), px(10)))
         self.backed_up = tk.BooleanVar(value=False)
         ttk.Checkbutton(card, text='我已将本次口令保存到其他位置', variable=self.backed_up, cursor='hand2').pack(anchor='w')
-        tk.Frame(card, height=px(1), bg=PALE).pack(fill='x', pady=px(18))
-        label(card, '02  粘贴并核对本次口令', 11, GREEN, bold=True).pack(anchor='w')
-        explanation = '你正在设置新口令，请粘贴本次的新口令。' if replacing else '本次沿用已有口令，请从你的备份中复制后粘贴。'
-        label(card, explanation, 9, MUTED).pack(anchor='w', pady=(px(8), px(10)))
-        self.entry = ttk.Entry(card, show='•', font=(FONT, 11), width=48)
-        self.entry.pack(fill='x')
-        options = tk.Frame(card, bg=PAPER)
-        options.pack(fill='x', pady=(px(8), 0))
-        self.visible = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text='显示口令', variable=self.visible, cursor='hand2',
-                        command=lambda: self.entry.configure(show='' if self.visible.get() else '•')).pack(side='left')
-        label(options, '支持 Ctrl+V 粘贴', 9, MUTED).pack(side='right')
         self.error = label(card, '', 9, '#a34435', height=2, wraplength=px(430))
         self.error.pack(fill='x', pady=(px(8), 0))
         actions = tk.Frame(self, bg=BG)
         actions.pack(fill='x', padx=px(28), pady=px(20))
-        self.confirm_button = ttk.Button(actions, text='核对并保存', style='Primary.TButton', cursor='hand2', command=self.confirm)
+        self.confirm_button = ttk.Button(actions, text='确认并保存', style='Primary.TButton', cursor='hand2', command=self.confirm)
         self.confirm_button.pack(side='right')
         ttk.Button(actions, text='取消', style='Secondary.TButton', cursor='hand2', command=self.cancel).pack(side='right', padx=px(10))
         self.bind('<Escape>', lambda event: self.cancel())
@@ -206,18 +193,13 @@ class SaveConfirmation(tk.Toplevel):
         self.deiconify()
         self.wait_visibility()
         self.grab_set()
-        self.entry.focus_set()
+        self.confirm_button.focus_set()
         self.wait_window()
         return self.result
 
     def confirm(self):
         if not self.backed_up.get():
             self.error.configure(text='请先把口令保存在其他位置，并勾选备份确认。')
-            return
-        if not verify_password(self.entry.get(), self.record):
-            self.error.configure(text='口令核对不一致，请从备份中重新粘贴。设置尚未保存。')
-            self.entry.focus_set()
-            self.entry.selection_range(0, 'end')
             return
         self.finish(True)
 
@@ -226,8 +208,6 @@ class SaveConfirmation(tk.Toplevel):
 
     def finish(self, result):
         self.result = result
-        self.entry.delete(0, 'end')
-        self.record = None
         self.grab_release()
         self.destroy()
 
@@ -419,9 +399,7 @@ class App:
         self.days = [tk.BooleanVar() for _ in range(7)]
         self.autostart = tk.BooleanVar()
         self.keyboard = tk.BooleanVar()
-        self.new_password = tk.StringVar()
-        self.repeat_password = tk.StringVar()
-        self.show_password = tk.BooleanVar()
+        self.current_password = tk.StringVar()
 
         ttk.Checkbutton(schedule, text='启用定时限制（保存后生效）', variable=self.enabled).pack(anchor='w', pady=self.px((0, 20)))
         times = tk.Frame(schedule, bg=PAPER)
@@ -448,22 +426,14 @@ class App:
 
         self.password_hint = self.label(security, '', 11, INK, bold=True)
         self.password_hint.pack(anchor='w', pady=self.px((0, 14)))
-        self.label(security, '新口令（保留空白则沿用原口令）', color=MUTED).pack(anchor='w', pady=self.px((0, 6)))
-        self.password_entry = ttk.Entry(security, textvariable=self.new_password, show='•', width=50)
+        self.label(security, '当前口令（64 位）', color=MUTED).pack(anchor='w', pady=self.px((0, 8)))
+        self.password_entry = ttk.Entry(security, textvariable=self.current_password, state='readonly', font=('Consolas', 9), width=64)
         self.password_entry.pack(fill='x')
-        self.label(security, '再次输入', color=MUTED).pack(anchor='w', pady=self.px((14, 6)))
-        self.repeat_entry = ttk.Entry(security, textvariable=self.repeat_password, show='•', width=50)
-        self.repeat_entry.pack(fill='x')
-        controls = tk.Frame(security, bg=PAPER)
-        controls.pack(fill='x', pady=self.px(13))
-        ttk.Checkbutton(controls, text='显示口令', variable=self.show_password, command=self.toggle_password).pack(side='left')
-        ttk.Button(controls, text='生成 64 位随机口令', style='Paper.Secondary.TButton', command=self.generate).pack(side='right')
-        self.label(security, '至少 16 位，包含字母、数字、符号中的两类；\n或使用至少 24 位的长口令。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((0, 15)))
-        self.label(security, '建议把随机口令存在离床较远的位置。\n需要时可以取用，也让顺手解锁多一道门槛。', 10, INK, justify='left').pack(anchor='w', pady=self.px((0, 15)))
-        self.label(security, '随机生成 64 位，混合大小写字母、数字和符号。\n每次保存前需确认已备份，并核对本次生效的口令。\n忘记旧口令可设置新口令，本机仅保存加盐摘要。', 9, MUTED, justify='left').pack(anchor='w')
+        self.update_password_button = ttk.Button(security, text='更新口令', style='Paper.Secondary.TButton', command=self.update_password)
+        self.update_password_button.pack(anchor='w', pady=self.px((16, 0)))
 
         body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
-                '2. 保存前请备份并核对即将生效的口令，支持粘贴。\n   最小化或收进托盘后，到点仍会自动限制。\n\n'
+                '2. 应急口令页显示当前 64 位口令，点击“更新口令”\n   自动生成并保存。保存设置前只需确认已备份。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
                 '4. 点 X 只收进托盘。需退出时，右键托盘月亮图标选择\n   “退出并停用定时限制”；下次需手动重新启用。\n\n'
                 '5. 到点前五分钟会弹出提醒。锁屏后输对口令，\n   本次时段不再限制，下一次计划仍会自动开始。')
@@ -490,11 +460,24 @@ class App:
         self.keyboard.set(c['keyboard_guard'])
         for i, var in enumerate(self.days):
             var.set(i in c['days'])
-        self.password_hint.configure(text='已设置应急口令' if c.get('password') else '尚未设置应急口令')
+        self.refresh_password()
 
-    def toggle_password(self):
-        for entry in (self.password_entry, self.repeat_entry):
-            entry.configure(show='' if self.show_password.get() else '•')
+    def refresh_password(self):
+        record = self.engine.config.get('password')
+        self.password_hint.configure(text='已设置口令' if record else '尚未设置口令')
+        value = '尚未设置，点击“更新口令”自动生成。'
+        if record:
+            value = '旧版口令无法显示，点击“更新口令”生成新口令。'
+            if record.get('protected'):
+                try:
+                    recovered = unprotect_password(record['protected'])
+                    if len(recovered) != 64 or not verify_password(recovered, record):
+                        raise ValueError('口令显示记录不匹配。')
+                    value = recovered
+                except (ValueError, OSError):
+                    value = '当前口令无法显示，点击“更新口令”生成新口令。'
+        self.current_password.set(value)
+        self.password_entry.xview_moveto(0)
 
     def pick_time(self, variable, caption):
         self.hide_warning()
@@ -502,13 +485,18 @@ class App:
         if value is not None:
             variable.set(value)
 
-    def generate(self):
-        value = generate_password()
-        self.new_password.set(value)
-        self.repeat_password.set(value)
-        self.show_password.set(True)
-        self.toggle_password()
-        self.notice.configure(text='已生成口令。请先妥善保存，再点击“保存设置”。', fg=GREEN)
+    def update_password(self):
+        try:
+            value = generate_password()
+            record = hash_password(value)
+            record['protected'] = protect_password(value)
+            candidate = copy.deepcopy(self.engine.config)
+            candidate['password'] = record
+            self.engine.save(candidate)
+            self.refresh_password()
+            self.notice.configure(text='64 位口令已更新并保存，旧口令已失效。', fg=GREEN)
+        except (ValueError, OSError):
+            self.notice.configure(text='口令更新失败，原口令仍然有效。请重试。', fg='#a34435')
 
     def save(self):
         try:
@@ -516,16 +504,10 @@ class App:
             candidate.update(enabled=self.enabled.get(), start=self.start.get(), end=self.end.get(),
                              days=[i for i, v in enumerate(self.days) if v.get()],
                              autostart=self.autostart.get(), keyboard_guard=self.keyboard.get())
-            if self.new_password.get():
-                if self.new_password.get() != self.repeat_password.get():
-                    raise ValueError('两次输入的口令不一致。')
-                candidate['password'] = hash_password(self.new_password.get())
-            elif self.repeat_password.get():
-                raise ValueError('请输入新口令，或将两个口令框都留空。')
             from core import validate
             validate(candidate)
             if not candidate.get('password'):
-                raise ValueError('请先在“应急口令”设置口令，再确认备份并保存。')
+                raise ValueError('请先在“应急口令”点击“更新口令”，再保存设置。')
             if not self.confirm_save(candidate):
                 self.notice.configure(text='已取消保存，当前设置未改变。', fg=MUTED)
                 return
@@ -537,8 +519,6 @@ class App:
             except OSError:
                 self.engine.save(previous)
                 raise
-            self.new_password.set('')
-            self.repeat_password.set('')
             self.load_form()
             self.notice.configure(text='设置已保存。' + ('定时限制已启用。' if candidate['enabled'] else '当前未启用限制。'), fg=GREEN)
             self.tick(schedule=False)
@@ -546,7 +526,7 @@ class App:
             self.notice.configure(text=str(e), fg='#a34435')
 
     def confirm_save(self, candidate):
-        return SaveConfirmation(self.root, candidate['password'], bool(self.new_password.get()), self.ui_scale).show()
+        return SaveConfirmation(self.root, self.ui_scale).show()
 
     def run_background(self):
         try:

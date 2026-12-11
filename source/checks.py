@@ -21,7 +21,7 @@ def run_checks(base_directory=None):
                 raise AssertionError(name)
             results.append({'name': name, 'passed': True})
         try:
-            from platform_windows import APP_USER_MODEL_ID, current_app_identity, set_app_identity
+            from platform_windows import APP_USER_MODEL_ID, current_app_identity, set_app_identity, protect_password, unprotect_password
             set_app_identity()
             check('independent_taskbar_identity', current_app_identity() == APP_USER_MODEL_ID)
             generated = generate_password()
@@ -30,6 +30,10 @@ def run_checks(base_directory=None):
                                 ('digits', string.digits), ('symbols', string.punctuation)]:
                 check('generated_password_has_' + name, any(char in group for char in generated))
             check('generated_password_hash_roundtrip', verify_password(generated, hash_password(generated)))
+            protected = protect_password(generated)
+            check('encrypted_password_roundtrip', unprotect_password(protected) == generated)
+            check('encrypted_password_is_not_plaintext', generated not in protected)
+            config['password']['protected'] = protect_password(password)
             check('password_correct', verify_password(password, config['password']))
             check('password_wrong', not verify_password('wrong', config['password']))
             check('upcoming_start_five_minutes', next_start(config, datetime(2026, 12, 10, 22, 55)) == datetime(2026, 12, 10, 23))
@@ -50,6 +54,7 @@ def run_checks(base_directory=None):
             check('release_keeps_future_schedule_enabled', engine.config['enabled'])
             reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
             check('restart_preserves_release', not reopened.status()['blocked'] and reopened.status()['released'])
+            check('restart_preserves_encrypted_password', unprotect_password(reopened.config['password']['protected']) == password)
             clock[0] += timedelta(minutes=16)
             ticks[0] += 960
             check('no_fifteen_minute_relock', not engine.status()['blocked'])

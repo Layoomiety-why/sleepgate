@@ -1,4 +1,5 @@
 """Windows integration kept separate from policy; invoked only by the desktop UI."""
+import base64
 import ctypes
 from ctypes import wintypes
 import os
@@ -7,6 +8,42 @@ import threading
 import uuid
 
 APP_USER_MODEL_ID = 'SleepGate.Desktop'
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [('size', wintypes.DWORD), ('data', ctypes.POINTER(ctypes.c_ubyte))]
+
+
+def _password_crypt(value, decrypt=False):
+    """DPAPI current-user storage, with OS dialogs explicitly disabled."""
+    buffer = ctypes.create_string_buffer(value)
+    source = _DataBlob(len(value), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte)))
+    target = _DataBlob()
+    api = ctypes.WinDLL('crypt32', use_last_error=True)
+    function = api.CryptUnprotectData if decrypt else api.CryptProtectData
+    function.argtypes = [ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p,
+                         ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_DataBlob)]
+    function.restype = wintypes.BOOL
+    if not function(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(target)):
+        raise OSError(ctypes.get_last_error(), '无法读取或保存本机口令，请点击更新口令重试。')
+    try:
+        return ctypes.string_at(target.data, target.size)
+    finally:
+        free = ctypes.windll.kernel32.LocalFree
+        free.argtypes = [ctypes.c_void_p]
+        free.restype = ctypes.c_void_p
+        free(ctypes.cast(target.data, ctypes.c_void_p))
+
+
+def protect_password(value):
+    return base64.b64encode(_password_crypt(value.encode('utf-8'))).decode('ascii')
+
+
+def unprotect_password(value):
+    try:
+        return _password_crypt(base64.b64decode(value, validate=True), decrypt=True).decode('utf-8')
+    except (ValueError, UnicodeError, TypeError):
+        raise ValueError('本机口令显示记录无效，请点击更新口令。') from None
 
 
 def set_app_identity():

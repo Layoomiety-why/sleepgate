@@ -7,17 +7,18 @@ from pathlib import Path
 import sys
 import tempfile
 import tkinter as tk
+import tkinter.font as tkfont
 from unittest.mock import patch
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import App, SaveConfirmation, TimePicker, setup_dpi
-from core import Engine, verify_password
-from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, current_app_identity, monitors, position_overlay, set_app_identity, window_app_identity
+from core import Engine, hash_password, verify_password
+from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, current_app_identity, monitors, position_overlay, set_app_identity, window_app_identity, unprotect_password
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'time-picker-release-0.2.5'
+OUTPUT = BASE / 'verification' / 'password-page-0.2.6'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -61,7 +62,7 @@ def check_coverage(app, prefix, screens):
         check(prefix + '_client_fills_monitor_' + str(i),
               (win.winfo_rootx(), win.winfo_rooty(), win.winfo_width(), win.winfo_height()) == screen)
 
-def save(app, value=TEST_PASSWORD, cancel=False, exercise_rejections=False):
+def save(app, cancel=False, exercise_rejections=False):
     results = []
     def respond():
         dialogs = [w for w in app.root.winfo_children() if isinstance(w, SaveConfirmation)]
@@ -70,22 +71,15 @@ def save(app, value=TEST_PASSWORD, cancel=False, exercise_rejections=False):
         dialog = dialogs[0]
         if cancel:
             if exercise_rejections:
-                dialog.entry.insert(0, value)
                 dialog.confirm()
                 check('save_without_backup_ack_stays_open', dialog.winfo_exists() and not dialog.result)
-                dialog.backed_up.set(True)
-                dialog.entry.delete(0, 'end')
-                dialog.entry.insert(0, 'wrong-confirmation')
-                dialog.confirm()
-                check('wrong_confirmation_stays_open', dialog.winfo_exists() and bool(dialog.error.cget('text')))
-                check('confirmation_accepts_paste_binding', bool(app.root.event_info('<<Paste>>')))
+                check('save_confirmation_has_no_password_input', not hasattr(dialog, 'entry'))
                 capture(dialog, 'save-confirmation-error-preview.png')
             else:
                 capture(dialog, 'save-confirmation-preview.png')
             app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
         else:
             dialog.backed_up.set(True)
-            dialog.entry.insert(0, value)
             dialog.confirm()
             if dialog.winfo_exists():
                 dialog.cancel()
@@ -188,12 +182,30 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check('window_x_hides_to_visible_tray', root.state() == 'withdrawn' and app.tray is not None and app.tray.icon.visible and not app.closing)
         app.restore()
-        app.new_password.set(TEST_PASSWORD)
-        app.repeat_password.set(TEST_PASSWORD)
+        # Legacy digest-only profiles remain valid until the user requests a replacement.
+        legacy = dict(engine.config)
+        legacy['password'] = hash_password(TEST_PASSWORD)
+        engine.save(legacy)
+        app.refresh_password()
+        check('legacy_password_is_not_silently_replaced', verify_password(TEST_PASSWORD, engine.config['password']) and '旧版' in app.current_password.get())
+        check('legacy_page_says_password_is_set', app.password_hint.cget('text') == '已设置口令')
+        app.update_password_button.invoke()
+        TEST_PASSWORD = app.current_password.get()
+        check('first_update_automatically_saves_64_characters', len(TEST_PASSWORD) == 64 and verify_password(TEST_PASSWORD, engine.config['password']))
+        check('current_password_display_is_readonly', str(app.password_entry.cget('state')) == 'readonly')
+        app.password_entry.insert(0, 'manual-entry')
+        check('current_password_cannot_be_manually_edited', app.current_password.get() == TEST_PASSWORD)
+        check('no_repeat_or_manual_password_fields', not hasattr(app, 'repeat_entry') and not hasattr(app, 'new_password'))
+        app.book.select(1)
+        root.update()
+        check('entire_64_character_line_fits', tkfont.Font(root=root, font=app.password_entry.cget('font')).measure(TEST_PASSWORD) + app.px(12) <= app.password_entry.winfo_width())
+        capture(root, 'security-preview.png')
+        app.book.select(0)
+        saved_bytes = (Path(td) / 'config.json').read_bytes()
         app.autostart.set(False)
         with patch.object(engine, 'save', wraps=engine.save) as write:
             save(app, cancel=True)
-            check('cancel_save_does_not_write_settings', write.call_count == 0 and not (Path(td) / 'config.json').exists())
+            check('cancel_save_does_not_write_settings', write.call_count == 0 and (Path(td) / 'config.json').read_bytes() == saved_bytes)
             before_state = dict(engine.state)
             save(app, cancel=True, exercise_rejections=True)
             check('rejected_confirmation_does_not_write_or_rate_limit', write.call_count == 0 and engine.state == before_state)
@@ -217,18 +229,34 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             save(app)
             check('enabled_schedule_edit_after_confirmation', engine.config['start'] == '23:30')
             app.start.set('23:00')
-            app.generate()
-            generated = app.new_password.get()
-            check('generated_64_characters_in_both_fields', len(generated) == 64 and app.repeat_password.get() == generated)
-            check('generated_password_shown_for_saving', app.show_password.get() and app.password_entry.cget('show') == '')
-            save(app, generated)
+            before_config = dict(engine.config)
+            before_state = dict(engine.state)
+            # Updating the password must not commit unrelated edits in the form.
+            app.start.set('22:30')
+            app.update_password_button.invoke()
+            generated = app.current_password.get()
+            check('generated_64_characters_shown_immediately', len(generated) == 64 and app.password_entry.cget('show') == '')
             check('replace_password_while_enabled_without_old_password', engine.config['enabled'] and verify_password(generated, engine.config['password']))
             check('old_password_no_longer_valid', not verify_password(TEST_PASSWORD, engine.config['password']))
+            check('update_preserves_saved_plan_and_unsaved_form', engine.config['start'] == before_config['start'] and app.start.get() == '22:30' and {k: v for k, v in engine.config.items() if k != 'password'} == {k: v for k, v in before_config.items() if k != 'password'})
+            check('update_preserves_release_and_failure_state', engine.state == before_state)
+            app.start.set('23:00')
             reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
             check('replacement_password_persisted', verify_password(generated, reopened.config['password']))
+            check('restart_can_display_the_same_password', unprotect_password(reopened.config['password']['protected']) == generated)
             check('generated_plaintext_not_in_config', generated not in (Path(td) / 'config.json').read_text(encoding='utf-8'))
-            app.new_password.set(TEST_PASSWORD)
-            app.repeat_password.set(TEST_PASSWORD)
+            saved_bytes = (Path(td) / 'config.json').read_bytes()
+            for failure in ('save', 'encrypt'):
+                with patch.object(engine, 'save', side_effect=OSError('test write failure')) if failure == 'save' else patch('app.protect_password', side_effect=OSError('test encryption failure')):
+                    app.update_password_button.invoke()
+                check('failed_' + failure + '_retains_password_and_disk', app.current_password.get() == generated and (Path(td) / 'config.json').read_bytes() == saved_bytes and verify_password(generated, engine.config['password']))
+            protected = engine.config['password']['protected']
+            engine.config['password']['protected'] = 'invalid-ciphertext'
+            app.refresh_password()
+            check('corrupt_display_record_falls_back_without_changing_password', '无法显示' in app.current_password.get() and verify_password(generated, engine.config['password']))
+            engine.config['password']['protected'] = protected
+            app.refresh_password()
+            TEST_PASSWORD = generated
             save(app)
             app.enabled.set(False)
             save(app)
