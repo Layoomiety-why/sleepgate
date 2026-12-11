@@ -160,11 +160,12 @@ class TimePicker(tk.Toplevel):
 
 class PasswordInput(ttk.Frame):
     """Visible, wrapping input with the Entry operations used by the lock UI."""
-    def __init__(self, parent, scale, on_submit):
+    def __init__(self, parent, scale, on_submit, min_rows=1, style='PasswordCard.TFrame'):
         self.px = lambda value: round(value * scale)
-        super().__init__(parent, style='PasswordCard.TFrame', padding=self.px(16))
+        super().__init__(parent, style=style, padding=self.px(16))
         self.pack_propagate(False)
         self.on_submit = on_submit
+        self.min_rows = min_rows
         self.password_font = tkfont.Font(root=self, family='Consolas', size=12)
         self.reflow_job = None
         self.text = tk.Text(self, font=self.password_font, bg=INPUT_BG, fg=INK,
@@ -183,7 +184,7 @@ class PasswordInput(ttk.Frame):
         self.text.bind('<Control-a>', self.select_all)
         self.text.bind('<Control-A>', self.select_all)
         self.bind('<Destroy>', self.destroyed, add='+')
-        self.configure(height=self.px(64))
+        self.configure(height=min_rows * self.password_font.metrics('linespace') + self.counter.winfo_reqheight() + self.px(40))
 
     def index(self, index):
         return 'end-1c' if index == 'end' else f'1.0+{int(index)}c'
@@ -236,7 +237,7 @@ class PasswordInput(ttk.Frame):
         lines = self.text.count('1.0', 'end-1c', 'displaylines') or (0,)
         capacity = max(1, width // self.password_font.measure('M'))
         max_rows = max(3, math.ceil(64 / capacity))
-        rows = min(max_rows, lines[0] + 1)
+        rows = max(self.min_rows, min(max_rows, lines[0] + 1))
         height = rows * self.password_font.metrics('linespace') + self.counter.winfo_reqheight() + self.px(40)
         if self.winfo_reqheight() != height:
             self.configure(height=height)
@@ -250,12 +251,16 @@ class PasswordInput(ttk.Frame):
 
 
 class SaveConfirmation(tk.Toplevel):
-    """Acknowledge the password backup without asking the user to retype it."""
-    def __init__(self, parent, scale):
+    """Require a matching backed-up password before enabling a schedule."""
+    def __init__(self, parent, scale, password_record, require_password=True):
         super().__init__(parent)
         self.withdraw()
         self.parent = parent
         self.result = False
+        self.password_record = copy.deepcopy(password_record)
+        self.require_password = require_password
+        self.entry = None
+        self.fit_job = None
         self.title('保存前确认')
         self.transient(parent)
         self.resizable(False, False)
@@ -269,8 +274,9 @@ class SaveConfirmation(tk.Toplevel):
 
         header = tk.Frame(self, bg=BG)
         header.pack(fill='x', padx=px(28), pady=(px(24), px(18)))
-        label(header, '保存之前，先留好口令', 18, bg=BG, bold=True).pack(anchor='w')
-        label(header, '确认已备份后保存，无需再次输入口令。', 10, MUTED, BG).pack(anchor='w', pady=(px(7), 0))
+        label(header, '启用之前，先核对口令' if require_password else '保存之前，先留好口令', 18, bg=BG, bold=True).pack(anchor='w')
+        label(header, '确认已备份，并核对备份口令后再启用。' if require_password else '本次只保存修改，定时限制继续保持启用。',
+              10, MUTED, BG).pack(anchor='w', pady=(px(7), 0))
         card = tk.Frame(self, bg=PAPER, padx=px(22), pady=px(20))
         card.pack(fill='x', padx=px(28))
         label(card, '把口令保存在其他地方', 11, GREEN, bold=True).pack(anchor='w')
@@ -278,27 +284,57 @@ class SaveConfirmation(tk.Toplevel):
               9, MUTED).pack(anchor='w', pady=(px(8), px(10)))
         self.backed_up = tk.BooleanVar(value=False)
         ttk.Checkbutton(card, text='我已将本次口令保存到其他位置', variable=self.backed_up, cursor='hand2').pack(anchor='w')
+        if require_password:
+            label(card, '核对已备份的口令', 10, GREEN, bold=True).pack(anchor='w', pady=(px(18), px(7)))
+            label(card, '请从备份位置复制或输入口令，核对一致后才能启用。', 9, MUTED).pack(anchor='w', pady=(0, px(10)))
+            self.entry = PasswordInput(card, scale, lambda field: self.confirm(), min_rows=2, style='Paper.PasswordCard.TFrame')
+            self.entry.pack(fill='x')
+            self.entry.bind('<Configure>', self.schedule_fit, add='+')
         self.error = label(card, '', 9, '#a34435', height=2, wraplength=px(430))
         self.error.pack(fill='x', pady=(px(8), 0))
         actions = tk.Frame(self, bg=BG)
         actions.pack(fill='x', padx=px(28), pady=px(20))
-        self.confirm_button = ttk.Button(actions, text='确认并保存', style='Primary.TButton', cursor='hand2', command=self.confirm)
+        self.confirm_button = ttk.Button(actions, text='核对并启用' if require_password else '确认并保存', style='Primary.TButton', cursor='hand2', command=self.confirm)
         self.confirm_button.pack(side='right')
         ttk.Button(actions, text='取消', style='Secondary.TButton', cursor='hand2', command=self.cancel).pack(side='right', padx=px(10))
         self.bind('<Escape>', lambda event: self.cancel())
         self.bind('<Return>', lambda event: self.confirm())
+        self.bind('<Destroy>', self.cleanup_fit, add='+')
         self.update_idletasks()
         width, height = self.winfo_reqwidth(), self.winfo_reqheight()
         _, (left, top, available_width, available_height) = desktop_layout()
+        self.available_area = (left, top, available_width, available_height)
+        if require_password:
+            width = min(max(width, px(560)), available_width - px(40))
         x = max(left, min(parent.winfo_rootx() + (parent.winfo_width() - width) // 2, left + available_width - width))
         y = max(top, min(parent.winfo_rooty() + (parent.winfo_height() - height) // 2, top + available_height - height))
         self.geometry(f'{width}x{height}{x:+d}{y:+d}')
+
+    def schedule_fit(self, event=None):
+        if self.fit_job is None:
+            self.fit_job = self.after_idle(self.fit_height)
+
+    def fit_height(self):
+        self.fit_job = None
+        if not self.winfo_ismapped():
+            return
+        width, height = self.winfo_width(), self.winfo_reqheight()
+        left, top, available_width, available_height = self.available_area
+        x = max(left, min(self.winfo_x(), left + available_width - width))
+        y = max(top, min(self.winfo_y(), top + available_height - height))
+        if self.winfo_height() != height:
+            self.geometry(f'{width}x{height}{x:+d}{y:+d}')
+
+    def cleanup_fit(self, event=None):
+        if (event is None or event.widget is self) and self.fit_job is not None:
+            self.after_cancel(self.fit_job)
+            self.fit_job = None
 
     def show(self):
         self.deiconify()
         self.wait_visibility()
         self.grab_set()
-        self.confirm_button.focus_set()
+        (self.entry if self.require_password else self.confirm_button).focus_set()
         self.wait_window()
         return self.result
 
@@ -306,6 +342,16 @@ class SaveConfirmation(tk.Toplevel):
         if not self.backed_up.get():
             self.error.configure(text='请先把口令保存在其他位置，并勾选备份确认。')
             return
+        if self.require_password:
+            value = self.entry.get()
+            if not value:
+                self.error.configure(text='请输入你备份的应急口令。')
+                self.entry.focus_set()
+                return
+            if not verify_password(value, self.password_record):
+                self.error.configure(text='口令不一致，请从备份位置重新复制后核对。')
+                self.entry.focus_set()
+                return
         self.finish(True)
 
     def cancel(self):
@@ -313,6 +359,9 @@ class SaveConfirmation(tk.Toplevel):
 
     def finish(self, result):
         self.result = result
+        self.cleanup_fit()
+        if self.entry is not None:
+            self.entry.delete(0, 'end')
         self.grab_release()
         self.destroy()
 
@@ -476,6 +525,7 @@ class App:
                                  border=self.px(8), padding=0, sticky='nsew')
             style.layout(name + '.TFrame', [(element, {'sticky': 'nsew'})])
             style.configure(name + '.TFrame', background=surrounding)
+        style.configure('Paper.PasswordCard.TFrame', background=PAPER)
         style.configure('TimeControl.Secondary.TButton', font=(FONT, 13), padding=self.px((8, 5)))
         style.map('TimeControl.Secondary.TButton', background=[('disabled', PALE), ('!disabled', PALE)])
 
@@ -511,8 +561,12 @@ class App:
         area.pack(side='left', fill='both', expand=True, padx=self.px(28), pady=self.px(25))
         self.label(area, '到点，把夜晚留给休息。', 20, INK, BG, True).pack(anchor='w')
         self.label(area, '自动限制电脑交互，后台程序继续运行。', 10, MUTED, BG).pack(anchor='w', pady=self.px((8, 20)))
-        self.plan_status = self.label(area, '', 10, GREEN, PALE, True, padx=self.px(14), pady=self.px(8))
-        self.plan_status.pack(anchor='w', pady=self.px((0, 16)))
+        status_row = tk.Frame(area, bg=BG)
+        status_row.pack(fill='x', pady=self.px((0, 16)))
+        self.plan_status = self.label(status_row, '', 10, GREEN, PALE, True, padx=self.px(14), pady=self.px(8))
+        self.plan_status.pack(side='left')
+        self.disable_button = ttk.Button(status_row, text='停用定时限制', style='Secondary.TButton', command=self.disable_schedule)
+        self.disable_button.pack(side='left', padx=self.px((12, 0)))
         book = self.book = ttk.Notebook(area)
         book.pack(fill='both', expand=True)
         schedule = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
@@ -569,7 +623,7 @@ class App:
         self.update_password_button.pack(side='left')
 
         body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
-                '2. 应急口令页可一键复制当前 64 位口令。点击“更新口令”\n   自动生成并保存。保存设置前只需确认已备份。\n\n'
+                '2. 应急口令页可复制、更新口令。启用前先备份，\n   再输入备份口令核对；顶部按钮可直接停用计划。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
                 '4. 点 X 只收进托盘。需退出时，右键托盘月亮图标选择\n   “退出并停用定时限制”；下次需手动重新启用。\n\n'
                 '5. 到点前五分钟提醒；锁屏后输对口令放行本次。\n   正式限制时固定拦截 Alt+Tab、Win 等切换快捷键。\n\n'
@@ -605,6 +659,7 @@ class App:
                                    fg=GREEN if enabled else MUTED, bg=PALE if enabled else '#e8ece9')
         idle = enabled and not self.settings_changed()
         self.save_button.configure(text='已启用' if idle else '保存设置', state='disabled' if idle else 'normal')
+        self.disable_button.configure(state='normal' if enabled else 'disabled')
 
     def load_form(self):
         c = self.engine.config
@@ -713,7 +768,21 @@ class App:
             self.notice.configure(text=str(e), fg='#a34435')
 
     def confirm_save(self, candidate):
-        return SaveConfirmation(self.root, self.ui_scale).show()
+        return SaveConfirmation(self.root, self.ui_scale, candidate['password'],
+                                require_password=not self.engine.config['enabled']).show()
+
+    def disable_schedule(self):
+        try:
+            self.engine.disable()
+            self._blocked = False
+            self.hide_warning()
+            self._last_warning = None
+            self.refresh_settings_state()
+            self.tick(schedule=False)
+            self.notice.configure(text='定时限制已停用，时间计划和口令已保留。', fg=GREEN)
+        except (ValueError, OSError) as error:
+            self.refresh_settings_state()
+            self.notice.configure(text='停用失败，原启用状态保留：' + str(error), fg='#a34435')
 
     def run_background(self):
         try:

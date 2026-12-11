@@ -9,6 +9,7 @@ import tempfile
 import tkinter as tk
 from unittest.mock import patch
 import time
+import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import App, PasswordInput, SaveConfirmation, TimePicker, setup_dpi
@@ -17,7 +18,7 @@ from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, c
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'ui-upgrade-0.3.0'
+OUTPUT = BASE / 'verification' / 'enable-confirm-0.3.1'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -68,28 +69,58 @@ def check_coverage(app, prefix, screens):
 
 def save(app, cancel=False, exercise_rejections=False):
     results = []
+    failures = []
     def respond():
-        dialogs = [w for w in app.root.winfo_children() if isinstance(w, SaveConfirmation)]
-        if len(dialogs) != 1:
-            raise AssertionError('Expected one save confirmation dialog')
-        dialog = dialogs[0]
-        if cancel:
+        dialog = None
+        try:
+            dialogs = [w for w in app.root.winfo_children() if isinstance(w, SaveConfirmation)]
+            if len(dialogs) != 1:
+                raise AssertionError('Expected one save confirmation dialog')
+            dialog = dialogs[0]
             if exercise_rejections:
                 dialog.confirm()
                 check('save_without_backup_ack_stays_open', dialog.winfo_exists() and not dialog.result)
-                check('save_confirmation_has_no_password_input', not hasattr(dialog, 'entry'))
+                check('enabling_requires_password_verification', dialog.require_password and isinstance(dialog.entry, PasswordInput))
+                dialog.entry.insert(0, TEST_PASSWORD)
+                dialog.confirm()
+                check('correct_password_still_requires_backup_ack', dialog.winfo_exists() and not dialog.result)
+                dialog.entry.delete(0, 'end')
+                dialog.backed_up.set(True)
+                dialog.confirm()
+                check('empty_backup_password_cannot_enable', dialog.winfo_exists() and not dialog.result and '请输入' in dialog.error.cget('text'))
+                dialog.entry.insert(0, 'wrong-backup-password')
+                dialog.confirm()
+                check('wrong_backup_password_cannot_enable', dialog.winfo_exists() and not dialog.result and '不一致' in dialog.error.cget('text'))
+                dialog.entry.delete(0, 'end')
+                dialog.entry.insert(0, TEST_PASSWORD.swapcase())
+                dialog.confirm()
+                check('backup_password_match_is_case_sensitive', dialog.winfo_exists() and not dialog.result)
                 capture(dialog, 'save-confirmation-error-preview.png')
+            if cancel:
+                if not exercise_rejections:
+                    capture(dialog, 'save-confirmation-preview.png')
+                app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
             else:
-                capture(dialog, 'save-confirmation-preview.png')
-            app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
-        else:
-            dialog.backed_up.set(True)
-            dialog.confirm()
-            if dialog.winfo_exists():
+                dialog.backed_up.set(True)
+                if dialog.require_password:
+                    check('initial_verification_input_is_empty', dialog.entry.get() == '')
+                    dialog.entry.insert(0, TEST_PASSWORD)
+                    dialog.update()
+                    check('full_backup_password_visible', dialog.entry.text.bbox('1.0') is not None and dialog.entry.text.bbox('1.63') is not None)
+                    check('enable_confirmation_actions_not_clipped', dialog.confirm_button.winfo_height() >= dialog.confirm_button.winfo_reqheight() and dialog.confirm_button.winfo_rooty() + dialog.confirm_button.winfo_height() <= dialog.winfo_rooty() + dialog.winfo_height())
+                    capture(dialog, 'enable-confirmation-filled-preview.png')
+                dialog.confirm()
+                if dialog.winfo_exists():
+                    dialog.cancel()
+            results.append(dialog.result)
+        except BaseException as error:
+            failures.append(error)
+            if dialog is not None and dialog.winfo_exists():
                 dialog.cancel()
-        results.append(dialog.result)
     app.root.after(100, respond)
     app.save()
+    if failures:
+        raise failures[0]
     check('save_dialog_cancelled' if cancel else 'save_dialog_confirmed', results == [not cancel])
 
 def choose_time(app, index, hour, minute, cancel=False):
@@ -171,6 +202,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('native_window_taskbar_identity', app.taskbar_identity == APP_USER_MODEL_ID and window_app_identity(root) == APP_USER_MODEL_ID)
         check('first_launch_disabled', not engine.config['enabled'] and not app.lock_windows)
         check('top_status_initially_disabled', app.plan_status.cget('text') == '定时限制：未启用')
+        check('disable_button_initially_disabled', app.disable_button.instate(['disabled']))
         check('disabled_schedule_offers_save', app.save_button.cget('text') == '保存设置' and not app.save_button.instate(['disabled']))
         check('removed_enable_and_keyboard_controls', not hasattr(app, 'enabled') and not hasattr(app, 'keyboard'))
         check('missing_password_cannot_be_copied', app.copy_password_button.instate(['disabled']))
@@ -265,12 +297,33 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             save(app, cancel=True)
             check('cancel_save_does_not_write_settings', write.call_count == 0 and (Path(td) / 'config.json').read_bytes() == saved_bytes)
             before_state = dict(engine.state)
-            save(app, cancel=True, exercise_rejections=True)
+            with patch.object(engine, 'authenticate', side_effect=AssertionError('Backup verification must not use lock authentication')):
+                save(app, cancel=True, exercise_rejections=True)
             check('rejected_confirmation_does_not_write_or_rate_limit', write.call_count == 0 and engine.state == before_state)
         save(app)
         check('save_automatically_enables_and_normalizes_guard', engine.config['enabled'] and engine.config['keyboard_guard'])
         check('saved_status_enabled_and_button_disabled', app.plan_status.cget('text') == '定时限制：已启用' and app.save_button.cget('text') == '已启用' and app.save_button.instate(['disabled']))
+        check('enabled_schedule_offers_disable_button', not app.disable_button.instate(['disabled']))
         capture(root, 'enabled-preview.png')
+        before_disable = dict(engine.config)
+        before_disable_state = dict(engine.state)
+        before_disable_bytes = (Path(td) / 'config.json').read_bytes()
+        app.start.set('23:45')
+        with patch.object(engine, 'disable', side_effect=OSError('test disable write failure')):
+            app.disable_button.invoke()
+        check('failed_disable_keeps_enabled_status_and_file', engine.config['enabled'] and '已启用' in app.plan_status.cget('text') and (Path(td) / 'config.json').read_bytes() == before_disable_bytes)
+        with patch.object(engine, 'authenticate', side_effect=AssertionError('Disable does not need a password')), patch.object(app, 'shutdown') as shutdown, patch('app.set_autostart') as startup:
+            app.disable_button.invoke()
+            check('disable_does_not_exit_or_change_startup', shutdown.call_count == 0 and startup.call_count == 0 and not app.closing and app.tray.thread.is_alive())
+        before_disable['enabled'] = False
+        check('one_click_disable_only_changes_enabled', engine.config == before_disable and engine.state == before_disable_state)
+        check('disable_preserves_unsaved_form', app.start.get() == '23:45')
+        check('disabled_status_and_button_refresh_immediately', '未启用' in app.plan_status.cget('text') and app.disable_button.instate(['disabled']) and not app.save_button.instate(['disabled']))
+        reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
+        check('disable_persists_without_quitting', not reopened.config['enabled'] and root.state() == 'normal')
+        capture(root, 'disabled-preview.png')
+        app.start.set('23:00')
+        save(app)
         with patch.object(app, 'confirm_save') as confirmation, patch.object(engine, 'save') as write:
             app.save_button.invoke()
             app.save()
@@ -339,8 +392,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             app.refresh_password()
             TEST_PASSWORD = generated
             save(app)
-            engine.disable()
-            app.load_form()
+            app.disable_button.invoke()
             check('disabled_profile_offers_save_to_reenable', not engine.config['enabled'] and not app.save_button.instate(['disabled']) and '未启用' in app.plan_status.cget('text'))
             disabled_bytes = (Path(td) / 'config.json').read_bytes()
             with patch.object(engine, 'save', side_effect=OSError('test enable failure')):
@@ -364,6 +416,13 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('minimized_timer_shows_five_minute_warning', wait_until(root, lambda: app.warning_window is not None and app.warning_window.winfo_viewable()))
         check('warning_does_not_restore_main_window', root.state() == 'iconic')
         check('warning_starts_at_five_minutes', app.warning_countdown.cget('text') == '05:00')
+        app.restore()
+        app.disable_button.invoke()
+        check('disable_closes_pending_warning', app.warning_window is None and not engine.config['enabled'])
+        save(app)
+        check('reenable_can_show_five_minute_warning_again', app.warning_window is not None and engine.config['enabled'])
+        root.iconify()
+        root.update()
         capture(app.warning_window, 'five-minute-reminder-preview.png')
         warning = app.warning_window
         clock[0] += timedelta(seconds=1)
@@ -381,6 +440,13 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('scheduled_all_64_characters_visible', app.lock_entry.text.bbox('1.0') is not None and app.lock_entry.text.bbox('1.63') is not None)
         capture(app.lock_windows[0], 'scheduled-lock-preview.png')
         app.lock_entry.delete(0, 'end')
+        app.restore()
+        blocked_state_before_disable = dict(engine.state)
+        app.disable_button.invoke()
+        check('disable_immediately_removes_real_lock', not app.lock_windows and not app._blocked and not engine.config['enabled'])
+        check('disable_real_lock_preserves_authentication_state', engine.state == blocked_state_before_disable)
+        save(app)
+        check('verified_reenable_during_window_locks_again', engine.config['enabled'] and app._blocked and bool(app.lock_windows))
         entry = tk.Entry(root)
         entry.insert(0, 'incorrect')
         app.unlock_current_window(entry)
@@ -419,7 +485,13 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('preview_has_no_end_button', not any('结束预览' in w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'TButton'))
         preview_config = (Path(td) / 'config.json').read_bytes()
         preview_state = (Path(td) / 'state.json').read_bytes()
-        with patch.object(engine, 'authenticate', side_effect=AssertionError('Preview used real authentication')), patch.object(engine, 'unlock_current_window', side_effect=AssertionError('Preview used real release')):
+        preview_close_reasons = []
+        original_hide_lock = app.hide_lock
+        def track_preview_close():
+            if app.preview:
+                preview_close_reasons.append(''.join(traceback.format_stack(limit=8)))
+            original_hide_lock()
+        with patch.object(app, 'hide_lock', side_effect=track_preview_close), patch.object(engine, 'authenticate', side_effect=AssertionError('Preview used real authentication')), patch.object(engine, 'unlock_current_window', side_effect=AssertionError('Preview used real release')):
             for _ in range(6):
                 app.lock_entry.insert(0, TEST_PASSWORD)
                 app.unlock_current_window(app.lock_entry)
@@ -436,6 +508,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             while time.monotonic() < deadline:
                 root.update()
                 time.sleep(0.02)
+            (OUTPUT / 'preview-lifetime-check.json').write_text(json.dumps({'passed':app.preview and bool(app.lock_windows),'schedule_enabled':engine.config['enabled'],'close_reasons':preview_close_reasons},indent=2),encoding='utf-8')
             check('preview_remains_after_21_actual_seconds', app.preview and bool(app.lock_windows))
             app.lock_entry.delete(0, 'end')
             app.lock_entry.insert(0, '  sLeEpGaTe  ')
@@ -591,6 +664,20 @@ for scale in (1.0, 1.5, 2.0):
                 check('dpi_picker_uses_padded_digits', dialog.hour_field.cget('text') == '00' and dialog.minute_field.cget('text') == '00')
                 capture(dialog, f'time-picker-{int(scale * 100)}.png')
                 dialog.cancel()
+                confirmation = SaveConfirmation(root, scale, hash_password(TEST_PASSWORD))
+                confirmation.deiconify()
+                root.update()
+                confirmation.entry.insert(0, TEST_PASSWORD)
+                root.update()
+                check('dpi_enable_confirmation_shows_all_64', confirmation.entry.text.bbox('1.0') is not None and confirmation.entry.text.bbox('1.63') is not None)
+                check('dpi_enable_confirmation_button_not_clipped', confirmation.confirm_button.winfo_height() >= confirmation.confirm_button.winfo_reqheight() and confirmation.confirm_button.winfo_rooty() + confirmation.confirm_button.winfo_height() <= confirmation.winfo_rooty() + confirmation.winfo_height())
+                capture(confirmation, f'enable-confirmation-{int(scale * 100)}.png')
+                confirmation.backed_up.set(True)
+                confirmation.entry.focus_force()
+                root.update()
+                confirmation.entry.event_generate('<Return>')
+                root.update()
+                check('dpi_enable_confirmation_enter_verifies', confirmation.result)
                 root.withdraw()
                 probe.show_lock(preview=True)
                 root.update()
