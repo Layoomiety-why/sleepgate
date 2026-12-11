@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.2.4'
+VERSION = '0.2.5'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
     'days': list(range(7)), 'emergency_minutes': 15, 'max_emergencies': 1,
@@ -143,9 +143,7 @@ class Engine:
         self.state = read_json(self.directory / 'state.json', {})
         if not isinstance(self.state, dict):
             raise ValueError('应急记录文件无效，请保留文件并恢复备份。')
-        self._grace_deadline = None
         self._auth_deadline = None
-        self._loaded_grace = False
 
     def save(self, config):
         validate(config)
@@ -156,7 +154,7 @@ class Engine:
         atomic_json(self.directory / 'state.json', self.state)
 
     def disable(self):
-        """Explicit tray exit stops the schedule but retains the plan and quota."""
+        """Explicit tray exit stops the schedule but retains the saved settings."""
         if self.config['enabled']:
             candidate = copy.deepcopy(self.config)
             candidate['enabled'] = False
@@ -166,26 +164,22 @@ class Engine:
         now = self.now()
         window = window_for(self.config, now)
         if not window:
-            self._grace_deadline = None
-            self._loaded_grace = False
-            return {'blocked': False, 'protected': False, 'grace_seconds': 0, 'used': 0, 'end': None, 'window': None}
+            return {'blocked': False, 'protected': False, 'released': False, 'end': None, 'window': None}
         start, end = window
         key = start.isoformat()
         if self.state.get('window') != key:
             self.state = {'window': key, 'used': 0, 'grace_until': 0, 'failures': 0, 'retry_after': 0}
-            self._grace_deadline = None
-            self._loaded_grace = False
             self.save_state()
-        remaining = max(0, min(self.state.get('grace_until', 0) - now.timestamp(), (end - now).total_seconds()))
-        if not self._loaded_grace:
-            self._grace_deadline = self.monotonic() + remaining
-            self._loaded_grace = True
-        remaining = max(0, min(remaining, self._grace_deadline - self.monotonic()))
-        if remaining <= 0 and self.state.get('grace_until', 0):
-            self.state['grace_until'] = 0
-            self.save_state()
-        return {'blocked': remaining <= 0, 'protected': True, 'grace_seconds': int(remaining),
-                'used': self.state.get('used', 0), 'end': end, 'window': key}
+        release_key = key + '/' + end.isoformat()
+        # An existing, still-valid timed release was already authenticated.
+        # Upgrade it to the new full-window release, without reviving expired ones.
+        if self.state.get('grace_until', 0) > now.timestamp():
+            candidate = copy.deepcopy(self.state)
+            candidate.update(released_window=release_key, grace_until=0)
+            atomic_json(self.directory / 'state.json', candidate)
+            self.state = candidate
+        released = self.state.get('released_window') == release_key
+        return {'blocked': not released, 'protected': True, 'released': released, 'end': end, 'window': key}
 
     def retry_seconds(self):
         wall = max(0, self.state.get('retry_after', 0) - self.now().timestamp())
@@ -208,18 +202,14 @@ class Engine:
         self.save_state()
         return False
 
-    def emergency(self, value):
+    def unlock_current_window(self, value):
         status = self.status()
         if not status['blocked']:
             raise ValueError('当前没有需要解除的限制。')
-        if status['used'] >= self.config['max_emergencies']:
-            raise ValueError('本次夜间时段的应急次数已用完；如需停用，请使用管理入口验证口令。')
         if not self.authenticate(value):
             raise ValueError('口令不正确或尝试过于频繁。')
-        now = self.now()
-        duration = min(self.config['emergency_minutes'] * 60, (status['end'] - now).total_seconds())
-        self.state.update(used=status['used'] + 1, grace_until=now.timestamp() + duration)
-        self._grace_deadline = self.monotonic() + duration
-        self._loaded_grace = True
-        self.save_state()
-        return duration
+        candidate = copy.deepcopy(self.state)
+        candidate.update(released_window=status['window'] + '/' + status['end'].isoformat(), grace_until=0)
+        atomic_json(self.directory / 'state.json', candidate)
+        self.state = candidate
+        return status['end']

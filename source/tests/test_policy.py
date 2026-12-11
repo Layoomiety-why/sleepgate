@@ -95,46 +95,46 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(generate_password(), complete)
             self.assertEqual(choice.call_count, 128)
 
-    def test_emergency_immediate_and_relock(self):
+    def test_release_lasts_for_current_window_and_next_window_locks(self):
         self.assertTrue(self.engine.status()['blocked'])
-        self.assertEqual(self.engine.emergency(TEST_PASSWORD), 900)
+        self.assertEqual(self.engine.unlock_current_window(TEST_PASSWORD), datetime(2026, 12, 11, 7))
         self.assertFalse(self.engine.status()['blocked'])
-        self.advance(899)
+        self.advance(901)
         self.assertFalse(self.engine.status()['blocked'])
-        self.advance(1)
+        self.assertTrue(self.engine.config['enabled'])
+        self.clock = datetime(2026, 12, 11, 23)
         self.assertTrue(self.engine.status()['blocked'])
 
-    def test_restart_preserves_quota_and_grace(self):
-        self.engine.emergency(TEST_PASSWORD)
+    def test_restart_preserves_current_window_release(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
         self.advance(300)
         reopened = self.reopen()
         status = reopened.status()
         self.assertFalse(status['blocked'])
-        self.assertEqual(status['used'], 1)
-        self.assertEqual(status['grace_seconds'], 600)
-        self.advance(600)
-        self.assertTrue(reopened.status()['blocked'])
-        with self.assertRaises(ValueError):
-            reopened.emergency(TEST_PASSWORD)
-
-    def test_midnight_quota_stays_and_next_night_resets(self):
-        self.engine.emergency(TEST_PASSWORD)
+        self.assertTrue(status['released'])
         self.advance(3600)
-        self.assertEqual(self.engine.status()['used'], 1)
-        self.clock = datetime(2026, 12, 11, 23, 30)
-        self.assertEqual(self.engine.status()['used'], 0)
+        self.assertFalse(reopened.status()['blocked'])
+        self.assertTrue(reopened.config['enabled'])
 
-    def test_grace_ends_with_night(self):
+    def test_midnight_release_stays_and_next_night_resets(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.advance(3600)
+        self.assertTrue(self.engine.status()['released'])
+        self.clock = datetime(2026, 12, 11, 23, 30)
+        self.assertTrue(self.engine.status()['blocked'])
+        self.assertFalse(self.engine.status()['released'])
+
+    def test_release_ends_with_night(self):
         self.clock = datetime(2026, 12, 11, 6, 59)
-        self.assertEqual(self.engine.emergency(TEST_PASSWORD), 60)
+        self.assertEqual(self.engine.unlock_current_window(TEST_PASSWORD), datetime(2026, 12, 11, 7))
         self.advance(60)
         self.assertFalse(self.engine.status()['protected'])
 
-    def test_wrong_password_does_not_grant_grace(self):
+    def test_wrong_password_does_not_grant_release(self):
         with self.assertRaises(ValueError):
-            self.engine.emergency('wrong')
+            self.engine.unlock_current_window('wrong')
         self.assertTrue(self.engine.status()['blocked'])
-        self.assertEqual(self.engine.status()['used'], 0)
+        self.assertFalse(self.engine.status()['released'])
 
     def test_rate_limit_persists_after_restart(self):
         self.engine.status()
@@ -146,22 +146,21 @@ class PolicyTests(unittest.TestCase):
         self.advance(30)
         self.assertTrue(reopened.authenticate(TEST_PASSWORD))
 
-    def test_monotonic_caps_clock_rollback_grace(self):
-        self.engine.emergency(TEST_PASSWORD)
-        self.advance(600)
-        self.clock -= timedelta(minutes=5)
-        self.advance(300)
-        self.assertTrue(self.engine.status()['blocked'])
+    def test_release_has_no_monotonic_fifteen_minute_limit(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.monotonic += 86400
+        self.assertTrue(self.engine.status()['released'])
+        self.assertFalse(self.engine.status()['blocked'])
 
-    def test_reenable_does_not_reset_quota(self):
-        self.engine.emergency(TEST_PASSWORD)
+    def test_reenable_same_window_keeps_release(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
         self.advance(901)
         off = copy.deepcopy(self.engine.config)
         off['enabled'] = False
         self.engine.save(off)
         self.assertFalse(self.engine.status()['protected'])
         self.engine.save(self.config)
-        self.assertEqual(self.engine.status()['used'], 1)
+        self.assertTrue(self.engine.status()['released'])
 
     def test_atomic_replace_failure_preserves_original(self):
         before = (self.directory / 'config.json').read_bytes()
@@ -199,7 +198,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 1)), datetime(2026, 12, 17, 23))
 
     def test_disable_preserves_plan_password_and_emergency_state(self):
-        self.engine.emergency(TEST_PASSWORD)
+        self.engine.unlock_current_window(TEST_PASSWORD)
         before = copy.deepcopy(self.engine.config)
         state_bytes = (self.directory / 'state.json').read_bytes()
         self.engine.disable()
@@ -210,8 +209,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(reopened.config, before)
         self.assertEqual((self.directory / 'state.json').read_bytes(), state_bytes)
         reopened.save(self.config)
-        self.assertEqual(reopened.status()['used'], 1)
-        self.assertGreater(reopened.status()['grace_seconds'], 0)
+        self.assertTrue(reopened.status()['released'])
 
     def test_disable_write_failure_keeps_saved_configuration(self):
         before = (self.directory / 'config.json').read_bytes()
@@ -220,6 +218,41 @@ class PolicyTests(unittest.TestCase):
                 self.engine.disable()
         self.assertTrue(self.engine.config['enabled'])
         self.assertEqual((self.directory / 'config.json').read_bytes(), before)
+
+    def test_active_legacy_grace_becomes_current_window_release(self):
+        self.engine.status()
+        self.engine.state.update(grace_until=self.clock.timestamp() + 60, used=1)
+        self.engine.save_state()
+        reopened = self.reopen()
+        self.assertTrue(reopened.status()['released'])
+        self.advance(901)
+        self.assertTrue(reopened.status()['released'])
+
+    def test_expired_legacy_grace_does_not_release_and_quota_is_unused(self):
+        self.engine.status()
+        self.engine.state.update(grace_until=self.clock.timestamp() - 1, used=999)
+        self.engine.save_state()
+        self.assertTrue(self.engine.status()['blocked'])
+        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.assertTrue(self.engine.status()['released'])
+
+    def test_failed_release_write_stays_blocked(self):
+        self.engine.status()
+        def write(path, data):
+            if data.get('released_window'):
+                raise PermissionError('test release write failure')
+            atomic_json(path, data)
+        with patch('core.atomic_json', side_effect=write), self.assertRaises(PermissionError):
+            self.engine.unlock_current_window(TEST_PASSWORD)
+        self.assertTrue(self.engine.status()['blocked'])
+        self.assertTrue(self.reopen().status()['blocked'])
+
+    def test_release_does_not_extend_to_changed_window_end(self):
+        self.engine.unlock_current_window(TEST_PASSWORD)
+        candidate = copy.deepcopy(self.engine.config)
+        candidate['end'] = '08:00'
+        self.engine.save(candidate)
+        self.assertTrue(self.engine.status()['blocked'])
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

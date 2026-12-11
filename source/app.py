@@ -14,7 +14,7 @@ import traceback
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password, verify_password, next_start
+from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password, verify_password, next_start, minutes
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity
 
 BG = '#f2f5f3'
@@ -43,6 +43,105 @@ def default_directory():
 def format_duration(seconds):
     seconds = max(0, math.ceil(seconds))
     return f'{seconds // 60:02d}:{seconds % 60:02d}'
+
+
+class TimePicker(tk.Toplevel):
+    def __init__(self, parent, value, caption, scale):
+        super().__init__(parent)
+        self.withdraw()
+        self.result = None
+        self.title('选择' + caption)
+        self.transient(parent)
+        self.resizable(False, False)
+        self.configure(bg=BG)
+        self.protocol('WM_DELETE_WINDOW', self.cancel)
+        px = lambda number: round(number * scale)
+        title = tk.Label(self, text='选择' + caption, font=(FONT, 18, 'bold'), fg=INK, bg=BG)
+        title.pack(anchor='w', padx=px(26), pady=(px(22), px(6)))
+        tk.Label(self, text='24 小时制 · 滚轮或上下键选择，精确到分钟', font=(FONT, 9), fg=MUTED, bg=BG).pack(anchor='w', padx=px(26))
+        self.preview_label = tk.Label(self, font=(FONT, 23, 'bold'), fg=GREEN, bg=BG)
+        self.preview_label.pack(pady=(px(16), px(12)))
+        card = tk.Frame(self, bg=PAPER, padx=px(22), pady=px(14))
+        card.pack(fill='x', padx=px(26))
+        self.hour_list = self.minute_list = None
+        for heading, count in [('小时', 24), ('分钟', 60)]:
+            column = tk.Frame(card, bg=PAPER)
+            column.pack(side='left', expand=True, padx=px(10))
+            tk.Label(column, text=heading, font=(FONT, 10), bg=PAPER, fg=MUTED).pack(pady=(0, px(8)))
+            row = tk.Frame(column, bg=PAPER)
+            row.pack()
+            choices = tk.Listbox(row, height=5, width=5, font=(FONT, 20), selectmode='browse', exportselection=False,
+                                 bg='#f8faf9', fg=INK, selectbackground=GREEN, selectforeground='white',
+                                 activestyle='none', borderwidth=0, highlightthickness=0)
+            choices.pack(side='left')
+            for number in range(count):
+                choices.insert('end', f'  {number:02d}')
+            scrollbar = ttk.Scrollbar(row, orient='vertical', command=choices.yview)
+            scrollbar.pack(side='right', fill='y')
+            choices.configure(yscrollcommand=scrollbar.set)
+            choices.bind('<<ListboxSelect>>', lambda event: self.update_preview())
+            choices.bind('<MouseWheel>', lambda event, widget=choices: self.step(widget, 0 if event.delta == 0 else -int(event.delta / 120) or (-1 if event.delta > 0 else 1)))
+            choices.bind('<Up>', lambda event, widget=choices: self.step(widget, -1))
+            choices.bind('<Down>', lambda event, widget=choices: self.step(widget, 1))
+            if count == 24:
+                self.hour_list = choices
+            else:
+                self.minute_list = choices
+        total = minutes(value)
+        self.select(self.hour_list, total // 60)
+        self.select(self.minute_list, total % 60)
+        self.update_preview()
+        tk.Label(self, text='00:00 是午夜，12:00 是中午。', font=(FONT, 9), fg=MUTED, bg=BG).pack(anchor='w', padx=px(26), pady=px(14))
+        actions = tk.Frame(self, bg=BG)
+        actions.pack(fill='x', padx=px(26), pady=(0, px(22)))
+        ttk.Button(actions, text='确定时间', style='Primary.TButton', cursor='hand2', command=self.confirm).pack(side='right')
+        ttk.Button(actions, text='取消', style='Secondary.TButton', cursor='hand2', command=self.cancel).pack(side='right', padx=px(10))
+        self.bind('<Escape>', lambda event: self.cancel())
+        self.bind('<Return>', lambda event: self.confirm())
+        self.update_idletasks()
+        width, height = self.winfo_reqwidth(), self.winfo_reqheight()
+        _, (left, top, available_width, available_height) = desktop_layout()
+        x = max(left, min(parent.winfo_rootx() + (parent.winfo_width() - width) // 2, left + available_width - width))
+        y = max(top, min(parent.winfo_rooty() + (parent.winfo_height() - height) // 2, top + available_height - height))
+        self.geometry(f'{width}x{height}{x:+d}{y:+d}')
+
+    def select(self, widget, index):
+        widget.selection_clear(0, 'end')
+        widget.selection_set(index)
+        widget.activate(index)
+        widget.yview_moveto(max(0, index - 2) / widget.size())
+        widget.see(index)
+
+    def step(self, widget, amount):
+        self.select(widget, (int(widget.curselection()[0]) + amount) % widget.size())
+        self.update_preview()
+        return 'break'
+
+    def value(self):
+        return f'{int(self.hour_list.curselection()[0]):02d}:{int(self.minute_list.curselection()[0]):02d}'
+
+    def update_preview(self):
+        if self.hour_list is None or self.minute_list is None or not self.hour_list.curselection() or not self.minute_list.curselection():
+            return
+        hour = int(self.hour_list.curselection()[0])
+        period = '午夜' if hour == 0 else '中午' if hour == 12 else '凌晨' if hour < 6 else '上午' if hour < 12 else '下午' if hour < 18 else '晚上'
+        self.preview_label.configure(text=self.value() + ' · ' + period)
+
+    def show(self):
+        self.deiconify()
+        self.wait_visibility()
+        self.grab_set()
+        self.hour_list.focus_set()
+        self.wait_window()
+        return self.result
+
+    def confirm(self):
+        self.result = self.value()
+        self.cancel()
+
+    def cancel(self):
+        self.grab_release()
+        self.destroy()
 
 
 class SaveConfirmation(tk.Toplevel):
@@ -271,6 +370,7 @@ class App:
         style.configure('Paper.Secondary.TButton', background=PAPER)
         style.configure('Lock.Secondary.TButton', background=DARK)
         style.configure('Lock.Primary.TButton', background=DARK)
+        style.configure('Time.Secondary.TButton', background=PAPER, font=(FONT, 20), padding=self.px((14, 10)))
 
     def label(self, parent, text, size=10, color=INK, bg=PAPER, bold=False, **kwargs):
         if 'wraplength' in kwargs:
@@ -317,8 +417,6 @@ class App:
         self.start = tk.StringVar()
         self.end = tk.StringVar()
         self.days = [tk.BooleanVar() for _ in range(7)]
-        self.emergency_minutes = tk.StringVar()
-        self.max_emergencies = tk.StringVar()
         self.autostart = tk.BooleanVar()
         self.keyboard = tk.BooleanVar()
         self.new_password = tk.StringVar()
@@ -328,27 +426,25 @@ class App:
         ttk.Checkbutton(schedule, text='启用定时限制（保存后生效）', variable=self.enabled).pack(anchor='w', pady=self.px((0, 20)))
         times = tk.Frame(schedule, bg=PAPER)
         times.pack(fill='x')
+        self.time_buttons = []
         for caption, variable in [('开始时间', self.start), ('结束时间', self.end)]:
             col = tk.Frame(times, bg=PAPER)
             col.pack(side='left', padx=self.px((0, 28)))
             self.label(col, caption, color=MUTED).pack(anchor='w', pady=self.px((0, 7)))
-            ttk.Entry(col, textvariable=variable, width=13, font=(FONT, 17)).pack(anchor='w')
-        self.label(schedule, '结束早于开始时，自动跨到次日。', 9, MUTED).pack(anchor='w', pady=self.px((10, 18)))
+            button = ttk.Button(col, textvariable=variable, width=8, style='Time.Secondary.TButton', cursor='hand2',
+                                command=lambda v=variable, title=caption: self.pick_time(v, title))
+            button.pack(anchor='w')
+            self.time_buttons.append(button)
+        self.label(schedule, '点击选择时间 · 00:00 是午夜，12:00 是中午。\n结束早于开始时，自动跨到次日。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((10, 18)))
         self.label(schedule, '在哪些天的晚上开始', 10, INK, bold=True).pack(anchor='w', pady=self.px((0, 8)))
         week = tk.Frame(schedule, bg=PAPER)
         week.pack(anchor='w')
         for i, text in enumerate(('一', '二', '三', '四', '五', '六', '日')):
             ttk.Checkbutton(week, text=text, variable=self.days[i]).pack(side='left', padx=self.px((0, 11)))
-        limits = tk.Frame(schedule, bg=PAPER)
-        limits.pack(fill='x', pady=self.px((20, 17)))
-        self.label(limits, '每次应急放行').pack(side='left')
-        ttk.Spinbox(limits, from_=1, to=120, width=5, textvariable=self.emergency_minutes).pack(side='left', padx=self.px(9))
-        self.label(limits, '分钟，每个夜间时段最多').pack(side='left')
-        ttk.Spinbox(limits, from_=1, to=10, width=4, textvariable=self.max_emergencies).pack(side='left', padx=self.px(9))
-        self.label(limits, '次').pack(side='left')
+        self.label(schedule, '口令解锁后，本次时段不再限制；下一次计划自动恢复。', 9, MUTED).pack(anchor='w', pady=self.px((18, 14)))
         ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart).pack(anchor='w', pady=self.px(5))
         ttk.Checkbutton(schedule, text='限制期间拦截 Alt+Tab、Win 键等常用切换快捷键', variable=self.keyboard).pack(anchor='w', pady=self.px(5))
-        self.label(schedule, '锁屏覆盖所有显示器；应急结束后会自动重新限制。', 9, MUTED, wraplength=590, justify='left').pack(anchor='w', pady=self.px((17, 0)))
+        self.label(schedule, '锁屏覆盖所有显示器；关闭主窗口后仍在托盘继续运行。', 9, MUTED, wraplength=590, justify='left').pack(anchor='w', pady=self.px((17, 0)))
 
         self.password_hint = self.label(security, '', 11, INK, bold=True)
         self.password_hint.pack(anchor='w', pady=self.px((0, 14)))
@@ -370,7 +466,7 @@ class App:
                 '2. 保存前请备份并核对即将生效的口令，支持粘贴。\n   最小化或收进托盘后，到点仍会自动限制。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
                 '4. 点 X 只收进托盘。需退出时，右键托盘月亮图标选择\n   “退出并停用定时限制”；下次需手动重新启用。\n\n'
-                '5. 到点前五分钟会弹出提醒，请尽快保存工作并收尾。\n   退出保留时间计划、口令和整晚应急记录。')
+                '5. 到点前五分钟会弹出提醒。锁屏后输对口令，\n   本次时段不再限制，下一次计划仍会自动开始。')
         self.label(about, body, 10, INK, justify='left').pack(anchor='w')
         self.label(about, '数据位置：' + str(self.engine.directory), 9, MUTED, wraplength=580, justify='left').pack(anchor='w', pady=self.px((20, 0)))
 
@@ -390,8 +486,6 @@ class App:
         self.enabled.set(c['enabled'])
         self.start.set(c['start'])
         self.end.set(c['end'])
-        self.emergency_minutes.set(str(c['emergency_minutes']))
-        self.max_emergencies.set(str(c['max_emergencies']))
         self.autostart.set(c['autostart'])
         self.keyboard.set(c['keyboard_guard'])
         for i, var in enumerate(self.days):
@@ -401,6 +495,12 @@ class App:
     def toggle_password(self):
         for entry in (self.password_entry, self.repeat_entry):
             entry.configure(show='' if self.show_password.get() else '•')
+
+    def pick_time(self, variable, caption):
+        self.hide_warning()
+        value = TimePicker(self.root, variable.get(), caption, self.ui_scale).show()
+        if value is not None:
+            variable.set(value)
 
     def generate(self):
         value = generate_password()
@@ -415,8 +515,6 @@ class App:
             candidate = copy.deepcopy(self.engine.config)
             candidate.update(enabled=self.enabled.get(), start=self.start.get(), end=self.end.get(),
                              days=[i for i, v in enumerate(self.days) if v.get()],
-                             emergency_minutes=int(self.emergency_minutes.get()),
-                             max_emergencies=int(self.max_emergencies.get()),
                              autostart=self.autostart.get(), keyboard_guard=self.keyboard.get())
             if self.new_password.get():
                 if self.new_password.get() != self.repeat_password.get():
@@ -590,15 +688,14 @@ class App:
                 self.label(content, '全屏预览 · 不拦截快捷键 · 20 秒后自动关闭', 10, '#bbcec3', DARK).pack(pady=self.px((0, 18)))
                 ttk.Button(content, text='结束预览（也可按 Esc）', style='Lock.Secondary.TButton', command=self.hide_lock).pack()
             elif index == 0:
-                self.label(content, '遇到急事？输入应急口令后立即临时放行。', 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
+                self.label(content, '输入口令，本次时段不再限制；下次计划自动恢复。', 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
                 entry = ttk.Entry(content, show='•', width=40, font=(FONT, 12))
                 entry.pack(ipady=self.px(3))
-                entry.bind('<Return>', lambda e, field=entry: self.emergency(field))
+                entry.bind('<Return>', lambda e, field=entry: self.unlock_current_window(field))
                 error = self.label(content, '', 9, '#ffc7aa', DARK, wraplength=600)
                 error.pack(pady=self.px((8, 8)))
                 self.lock_errors.append(error)
-                ttk.Button(content, text=f'应急放行 {self.engine.config["emergency_minutes"]} 分钟', style='Lock.Primary.TButton', command=lambda f=entry: self.emergency(f)).pack()
-                tk.Button(content, text='验证口令后停用限制', fg='#b7c8c0', bg=DARK, activebackground=DARK, activeforeground='white', relief='flat', bd=0, cursor='hand2', font=(FONT, 9), command=lambda f=entry: self.disable_from_lock(f)).pack(pady=self.px((14, 0)))
+                ttk.Button(content, text='解锁本次时段', style='Lock.Primary.TButton', command=lambda f=entry: self.unlock_current_window(f)).pack()
                 win.after(150, entry.focus_force)
             else:
                 self.label(content, '请在主锁屏窗口输入应急口令。', 10, '#bbcec3', DARK).pack()
@@ -623,41 +720,17 @@ class App:
         for label in self.lock_errors:
             label.configure(text=text)
 
-    def emergency(self, entry):
+    def unlock_current_window(self, entry):
         try:
-            self.engine.emergency(entry.get())
+            self.engine.unlock_current_window(entry.get())
             entry.delete(0, 'end')
             self._blocked = False
             self.hide_lock()
             self.root.deiconify()
-            self.notice.configure(text='临时放行已开始，时间结束后会自动重新限制。', fg=GREEN)
+            self.notice.configure(text='本次时段已放行，不再限制；下一次计划会自动开始。', fg=GREEN)
         except (ValueError, OSError) as e:
             self.lock_error(str(e))
             entry.delete(0, 'end')
-
-    def disable_from_lock(self, entry):
-        try:
-            if not self.engine.authenticate(entry.get()):
-                self.lock_error('口令不正确或尝试过于频繁。')
-                entry.delete(0, 'end')
-                return
-            candidate = copy.deepcopy(self.engine.config)
-            candidate['enabled'] = False
-            previous = copy.deepcopy(self.engine.config)
-            self.engine.save(candidate)
-            try:
-                if not self.safe_test:
-                    set_autostart(False)
-            except OSError:
-                self.engine.save(previous)
-                raise
-            self._blocked = False
-            self.hide_lock()
-            self.load_form()
-            self.root.deiconify()
-            self.notice.configure(text='已验证口令并停用限制。需要时请重新启用。', fg=GREEN)
-        except (ValueError, OSError) as e:
-            self.lock_error(str(e))
 
     def update_lock(self):
         if not self.lock_windows:
@@ -666,7 +739,7 @@ class App:
             text = '正式启用后，按你保存的时段自动运行。'
         else:
             state = self.engine.status()
-            text = f'本次限制至 {state["end"]:%H:%M}  ·  应急已用 {state["used"]}/{self.engine.config["max_emergencies"]} 次' if state['end'] else '正在更新状态…'
+            text = f'本次限制至 {state["end"]:%H:%M}  ·  口令解锁只放行本次时段' if state['end'] else '正在更新状态…'
             retry = self.engine.retry_seconds()
             if retry > 0:
                 text += f'  ·  {math.ceil(retry)} 秒后可再次验证'
@@ -696,9 +769,9 @@ class App:
                 self.countdown_label.configure(text=f'本次至 {state["end"]:%H:%M}\n输入口令可应急放行。')
                 if not self.lock_windows:
                     self.show_lock()
-            elif state['grace_seconds'] > 0:
-                self.status_label.configure(text='应急放行中')
-                self.countdown_label.configure(text=f'剩余 {format_duration(state["grace_seconds"])}\n结束后自动恢复限制。')
+            elif state['released']:
+                self.status_label.configure(text='本次时段已放行')
+                self.countdown_label.configure(text='本次不再限制。\n下一次计划自动开始。')
                 if self.lock_windows and not self.preview:
                     self.hide_lock()
             else:

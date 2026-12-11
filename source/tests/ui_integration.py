@@ -11,13 +11,13 @@ from unittest.mock import patch
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import App, SaveConfirmation, setup_dpi
+from app import App, SaveConfirmation, TimePicker, setup_dpi
 from core import Engine, verify_password
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, current_app_identity, monitors, position_overlay, set_app_identity, window_app_identity
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'tray-warning-0.2.4'
+OUTPUT = BASE / 'verification' / 'time-picker-release-0.2.5'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -28,13 +28,18 @@ def check(name, value):
     report.append({'name': name, 'passed': True})
 
 def capture(root, name):
+    was_topmost = root.attributes('-topmost')
+    root.attributes('-topmost', True)
     root.lift()
     root.focus_force()
     root.update()
     root.after(200)
     root.update()
     box = (root.winfo_rootx(), root.winfo_rooty(), root.winfo_rootx() + root.winfo_width(), root.winfo_rooty() + root.winfo_height())
-    ImageGrab.grab(bbox=box, all_screens=True).save(OUTPUT / name)
+    try:
+        ImageGrab.grab(bbox=box, all_screens=True).save(OUTPUT / name)
+    finally:
+        root.attributes('-topmost', was_topmost)
 
 def native_rect(window):
     window.update_idletasks()
@@ -89,6 +94,37 @@ def save(app, value=TEST_PASSWORD, cancel=False, exercise_rejections=False):
     app.save()
     check('save_dialog_cancelled' if cancel else 'save_dialog_confirmed', results == [not cancel])
 
+def choose_time(app, index, hour, minute, cancel=False):
+    variable = (app.start, app.end)[index]
+    before = variable.get()
+    results = []
+    def respond():
+        dialog = next(w for w in app.root.winfo_children() if isinstance(w, TimePicker))
+        check('picker_opens_with_current_value', dialog.value() == before)
+        dialog.select(dialog.hour_list, 23)
+        dialog.step(dialog.hour_list, 1)
+        check('picker_hour_wraps_to_midnight', int(dialog.hour_list.curselection()[0]) == 0)
+        dialog.select(dialog.minute_list, 59)
+        dialog.step(dialog.minute_list, 1)
+        check('picker_minute_wraps_to_zero', int(dialog.minute_list.curselection()[0]) == 0)
+        dialog.select(dialog.hour_list, hour)
+        dialog.select(dialog.minute_list, minute)
+        dialog.update_preview()
+        if hour in (0, 12):
+            check('picker_midnight_or_noon_is_explicit', ('午夜' if hour == 0 else '中午') in dialog.preview_label.cget('text'))
+        if index == 0 and not cancel:
+            capture(dialog, 'midnight-time-picker-preview.png' if hour == 0 else 'time-picker-preview.png')
+        if cancel:
+            app.root.tk.call(dialog.protocol('WM_DELETE_WINDOW'))
+        else:
+            dialog.confirm()
+        results.append(dialog.result)
+    app.root.after(100, respond)
+    app.time_buttons[index].invoke()
+    check('time_picker_cancel_keeps_form' if cancel else 'time_picker_applies_exact_minute',
+          variable.get() == (before if cancel else f'{hour:02d}:{minute:02d}'))
+    check('time_picker_does_not_save_settings', not (app.engine.directory / 'config.json').exists())
+
 def wait_until(root, condition):
     deadline = time.monotonic() + 3
     while not condition() and time.monotonic() < deadline:
@@ -137,6 +173,12 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         days[0].event_generate('<<Invoke>>')
         root.update()
         check('weekday_keyboard_activation_toggles_on', app.days[0].get())
+        choose_time(app, 0, 0, 3)
+        choose_time(app, 0, 12, 34)
+        choose_time(app, 1, 23, 59, cancel=True)
+        choose_time(app, 1, 0, 12)
+        app.start.set('23:00')
+        app.end.set('07:00')
         check('main_window_has_no_exit_button', all('退出' not in child.cget('text') for child in footer.winfo_children()))
         with patch('app.TrayIcon', side_effect=RuntimeError('test tray failure')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
@@ -221,23 +263,29 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         clock[0] = datetime(2026, 12, 10, 23, 0)
         check('minimized_timer_automatically_creates_lock', wait_until(root, lambda: len(app.lock_windows) == len(monitors()) and app._blocked))
         check_coverage(app, 'scheduled', monitors())
+        capture(app.lock_windows[0], 'scheduled-lock-preview.png')
         entry = tk.Entry(root)
         entry.insert(0, 'incorrect')
-        app.emergency(entry)
+        app.unlock_current_window(entry)
         check('wrong_password_stays_blocked', engine.status()['blocked'] and app.lock_errors[0].cget('text'))
         entry.insert(0, TEST_PASSWORD)
-        app.emergency(entry)
-        check('correct_password_lifts_overlay', not app.lock_windows and not app._blocked and engine.status()['used'] == 1)
+        app.unlock_current_window(entry)
+        check('correct_password_releases_only_current_window', not app.lock_windows and not app._blocked and engine.status()['released'] and engine.config['enabled'])
         clock[0] += timedelta(minutes=15)
         ticks[0] += 900
         app.tick(schedule=False)
-        check('expiry_recreates_overlay', len(app.lock_windows) == len(monitors()) and app._blocked)
+        check('no_fifteen_minute_relock', not app.lock_windows and engine.status()['released'])
+        clock[0] = datetime(2026, 12, 11, 0, 5)
+        app.tick(schedule=False)
+        check('midnight_keeps_current_window_released', not app.lock_windows and engine.status()['released'])
+        clock[0] = datetime(2026, 12, 11, 23, 0)
+        app.tick(schedule=False)
+        check('next_night_automatically_locks_again', app._blocked and bool(app.lock_windows) and engine.config['enabled'])
         entry.insert(0, TEST_PASSWORD)
-        app.emergency(entry)
-        check('quota_rejection_shown_in_ui', engine.status()['blocked'] and '次数' in app.lock_errors[0].cget('text'))
-        entry.insert(0, TEST_PASSWORD)
-        app.disable_from_lock(entry)
-        check('verified_admin_stop', not engine.config['enabled'] and not app.lock_windows)
+        app.unlock_current_window(entry)
+        app.enabled.set(False)
+        save(app)
+        check('manual_schedule_disable_after_confirmation', not engine.config['enabled'] and not app.lock_windows)
         clock[0] = datetime(2026, 12, 10, 22, 55)
         app.tick(schedule=False)
         check('disabled_schedule_never_warns', app.warning_window is None)
@@ -301,21 +349,21 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         first.close()
         second.close()
         check('live_profile_untouched', not (Path(td).parent / 'config.json').exists())
-        clock[0] = datetime(2026, 12, 11, 22, 45)
+        clock[0] = datetime(2026, 12, 12, 22, 45)
         app.enabled.set(True)
         save(app)
         app.run_background()
         root.update()
         check('background_removes_taskbar_window', root.state() == 'withdrawn' and app.tray is not None)
         check('native_tray_icon_visible', app.tray.icon.visible)
-        clock[0] = datetime(2026, 12, 11, 22, 55)
+        clock[0] = datetime(2026, 12, 12, 22, 55)
         check('tray_timer_shows_next_night_warning', wait_until(root, lambda: app.warning_window is not None and app.warning_window.winfo_viewable()))
         check('warning_keeps_main_window_in_tray', root.state() == 'withdrawn')
-        clock[0] = datetime(2026, 12, 11, 23, 0)
+        clock[0] = datetime(2026, 12, 12, 23, 0)
         check('tray_timer_automatically_creates_lock', wait_until(root, lambda: bool(app.lock_windows) and app._blocked))
         check('warning_closes_when_lock_starts', app.warning_window is None)
         check_coverage(app, 'tray_scheduled', monitors())
-        clock[0] = datetime(2026, 12, 12, 7, 0)
+        clock[0] = datetime(2026, 12, 13, 7, 0)
         check('tray_timer_automatically_ends_lock', wait_until(root, lambda: not app.lock_windows and not app._blocked))
         app.events.put('open')
         app.poll_events()
@@ -329,7 +377,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             check('quit_refuses_to_lose_disable_on_write_failure', app.quit() is False and not app.closing and root.state() == 'normal' and engine.config['enabled'])
         before_config = dict(engine.config)
         before_state = (Path(td) / 'state.json').read_bytes()
-        clock[0] = datetime(2026, 12, 12, 23, 5)
+        clock[0] = datetime(2026, 12, 13, 23, 5)
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
             app.events.put('quit')
             app.poll_events()

@@ -1,0 +1,24 @@
+{
+  "version": "0.2.5",
+  "original_deployment_shanghai": "20261211-002603",
+  "source_sha256": {
+    "app.py": "ba36d35781df43f1939cfe37da934c11c28e255056155636dd08ded6036351b2",
+    "build.ps1": "09164c0c7c2b2a7c259f12a527d22aac864125105e633ddd41ec5b3efeee3518",
+    "checks.py": "e2f29cc95c94858e4fa7f90ddf5311ac60c85c50d174dff26eecadeddbef5460",
+    "core.py": "d54f608139ea9fcffa124548f7a66a6a7e376cea7ade4a9a262aa58228001970",
+    "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+    "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+    "platform_windows.py": "bd0ae234e97b096deab5277ca79351314ca461d1332ab0ef463aa099602f9d0e",
+    "README.md": "2913ef2ad7ac1412bd3f59dd735d550bc849969f2bb03b41c583317aadf679ed",
+    "THIRD_PARTY_NOTICES.txt": "a08f102f1387d27eb5ef6a31b74ec5fb4a10717969ef80910267f0fa91ca2f56",
+    "tests/test_policy.py": "c3c6ae69f8c307751e1bbe7fc75b32e279a627c73d559d939541408fe4dc8de8",
+    "tests/ui_integration.py": "9f43728a29c37d9a1f114a56c6035ff581fe232bbe03a3cd615256354a5dbb36"
+  },
+  "exe_sha256": "35eac789d703b0adae976857bf60870b7a8e14e95745e3c58944da5f32cfe150",
+  "historical_import": true,
+  "original_evidence": "time-picker-release-0.2.5",
+  "historical_tests": {
+    "ui_checks": 134,
+    "exe_checks": 27
+  }
+}

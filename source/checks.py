@@ -45,25 +45,21 @@ def run_checks(base_directory=None):
             ticks = [100.0]
             engine = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
             check('initial_lock', engine.status()['blocked'])
-            duration = engine.emergency(password)
-            check('immediate_emergency', duration == 900 and not engine.status()['blocked'])
+            end = engine.unlock_current_window(password)
+            check('immediate_current_window_release', end == datetime(2026, 12, 11, 7) and engine.status()['released'])
+            check('release_keeps_future_schedule_enabled', engine.config['enabled'])
             reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
-            check('restart_preserves_grace', not reopened.status()['blocked'] and reopened.status()['used'] == 1)
+            check('restart_preserves_release', not reopened.status()['blocked'] and reopened.status()['released'])
             clock[0] += timedelta(minutes=16)
             ticks[0] += 960
-            check('automatic_relock', engine.status()['blocked'])
-            try:
-                engine.emergency(password)
-                check('quota_enforced', False)
-            except ValueError:
-                check('quota_enforced', True)
+            check('no_fifteen_minute_relock', not engine.status()['blocked'])
             clock[0] = datetime(2026, 12, 11, 0, 5)
             ticks[0] += 3600
-            check('midnight_does_not_reset_quota', engine.status()['used'] == 1)
+            check('midnight_keeps_release', engine.status()['released'])
             clock[0] = datetime(2026, 12, 11, 7, 0)
             check('normal_end_unlocks', not engine.status()['blocked'])
             clock[0] = datetime(2026, 12, 11, 23, 5)
-            check('new_night_resets_quota', engine.status()['used'] == 0)
+            check('new_night_automatically_locks', engine.status()['blocked'] and not engine.status()['released'])
             check('no_plaintext_password', password not in (Path(td) / 'config.json').read_text(encoding='utf-8'))
             expected = copy.deepcopy(engine.config)
             state_bytes = (Path(td) / 'state.json').read_bytes()
