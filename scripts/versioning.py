@@ -126,7 +126,7 @@ def inspect_package(archive, entry):
                 raise RuntimeError('Unsafe archive member')
             if name.endswith('/'):
                 raise RuntimeError('Unexpected directory entry')
-            if name in {'config.json', 'state.json'} or name.startswith(('source/', 'verification/')):
+            if parts[-1].lower() in {'config.json', 'state.json', 'error.log'} or name.startswith(('source/', 'verification/')):
                 raise RuntimeError('Private data or source snapshot in binary package')
         sums = {}
         for line in zf.read('SHA256SUMS.txt').decode('utf-8').splitlines():
@@ -193,7 +193,11 @@ def package(version, exe_path=None):
         shutil.copyfile(exe_path, staging / 'SleepGate.exe')
         for name in ('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'):
             (staging / name).write_bytes(git('show', f'v{version}:source/{name}', binary=True))
-        shutil.copytree(ROOT / 'licenses', staging / 'licenses')
+        # Copy only committed license texts, never untracked files in a local directory.
+        for name in git('ls-tree', '-r', '--name-only', 'HEAD', 'licenses').splitlines():
+            target = staging / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(git('show', 'HEAD:' + name, binary=True))
         if version_key(version) < (0, 3, 0):
             (staging / 'licenses/tkTimePicker-MIT.txt').unlink()
         notes = (f'# SleepGate {version}\n\n'

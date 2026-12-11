@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import zipfile
 
 spec = importlib.util.spec_from_file_location('versioning', Path(__file__).resolve().parents[1] / 'versioning.py')
 v = importlib.util.module_from_spec(spec)
@@ -215,6 +216,20 @@ class RetentionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, 'Could not create test directory junction')
         with self.assertRaises(ValueError):
             v.safe_child(link, self.install / 'backups')
+
+    def test_private_file_in_nested_package_rejected(self):
+        archive = self.root / 'private-package.zip'
+        with zipfile.ZipFile(archive, 'w') as zf:
+            zf.writestr('licenses/config.json', '{}')
+        with self.assertRaisesRegex(RuntimeError, 'Private data'):
+            v.inspect_package(archive, {})
+
+    def test_archive_traversal_rejected(self):
+        archive = self.root / 'unsafe-package.zip'
+        with zipfile.ZipFile(archive, 'w') as zf:
+            zf.writestr('../outside', b'data')
+        with self.assertRaisesRegex(RuntimeError, 'Unsafe archive member'):
+            v.inspect_package(archive, {})
 
 
 if __name__ == '__main__':

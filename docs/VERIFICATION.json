@@ -6,7 +6,7 @@
   },
   "retention_tests": {
     "passed": true,
-    "tests": 28
+    "tests": 30
   },
   "historical_packages": 11,
   "isolated_self_checks": {
