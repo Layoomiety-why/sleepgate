@@ -1,7 +1,7 @@
 {
-  "phase": "deployed_retention_pending",
+  "phase": "completed",
   "version": "0.4.0",
-  "timestamp_shanghai": "2026-12-11T23:07:08+08:00",
+  "timestamp_shanghai": "2026-12-11T23:15:35+08:00",
   "policy_tests": {
     "passed": true,
     "tests": 37,
@@ -242,5 +242,34 @@
       "autostart_modified": false,
       "last_deployed_version_from_prior_record": "0.3.2"
     }
+  },
+  "cleanup": {
+    "passed": true,
+    "timestamp_shanghai": "2026-12-11T23:14:03+08:00",
+    "current_version": "0.4.0",
+    "rollback_versions": [
+      "0.3.2",
+      "0.3.1"
+    ],
+    "retained_package_versions": [
+      "0.2.0",
+      "0.3.0",
+      "0.3.1",
+      "0.3.2",
+      "0.4.0"
+    ],
+    "removed": [
+      {
+        "path": "F:\\Program Files\\SleepGate\\backups\\20261211-203153-before-0.3.1",
+        "kind": "backup",
+        "version": "0.3.0"
+      }
+    ],
+    "post_cleanup_delete_count": 0,
+    "preserved_unrecognized_backups": [
+      "F:\\Program Files\\SleepGate\\backups\\20261210-102401",
+      "F:\\Program Files\\SleepGate\\backups\\20261210-234332-before-0.2.3"
+    ],
+    "post_cleanup_install_hashes_match": true
   }
 }
