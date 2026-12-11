@@ -8,6 +8,7 @@ import sys
 import tempfile
 import tkinter as tk
 from unittest.mock import patch
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import App, setup_dpi
@@ -16,6 +17,8 @@ from platform_windows import KeyboardGuard, SingleInstance, monitors, position_o
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
+OUTPUT = BASE / 'verification' / 'ui-refresh-0.2.1'
+OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
 
@@ -26,11 +29,32 @@ def check(name, value):
 
 def capture(root, name):
     root.lift()
+    root.focus_force()
     root.update()
     root.after(200)
     root.update()
     box = (root.winfo_rootx(), root.winfo_rooty(), root.winfo_rootx() + root.winfo_width(), root.winfo_rooty() + root.winfo_height())
-    ImageGrab.grab(bbox=box).save(BASE / name)
+    ImageGrab.grab(bbox=box, all_screens=True).save(OUTPUT / name)
+
+def native_rect(window):
+    window.update_idletasks()
+    api = ctypes.windll.user32
+    api.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    api.GetAncestor.restype = wintypes.HWND
+    api.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    rect = wintypes.RECT()
+    if not api.GetWindowRect(api.GetAncestor(window.winfo_id(), 2), ctypes.byref(rect)):
+        raise ctypes.WinError()
+    return (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+
+def check_coverage(app, prefix, screens):
+    app.root.update()
+    check(prefix + '_all_monitors', len(app.lock_windows) == len(screens))
+    for i, (win, screen) in enumerate(zip(app.lock_windows, screens)):
+        check(prefix + '_physical_bounds_' + str(i), native_rect(win) == screen)
+        check(prefix + '_borderless_' + str(i), win.overrideredirect())
+        check(prefix + '_client_fills_monitor_' + str(i),
+              (win.winfo_rootx(), win.winfo_rooty(), win.winfo_width(), win.winfo_height()) == screen)
 
 setup_dpi()
 (BASE / 'test-data').mkdir(exist_ok=True)
@@ -44,8 +68,31 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check('first_launch_disabled', not engine.config['enabled'] and not app.lock_windows)
         check('footer_controls_visible', app.notice.winfo_rooty() + app.notice.winfo_height() < root.winfo_rooty() + root.winfo_height())
+        footer = app.notice.master.winfo_children()[-1]
+        check('footer_buttons_not_clipped', all(w.winfo_height() >= w.winfo_reqheight() and
+              w.winfo_rooty() + w.winfo_height() <= root.winfo_rooty() + root.winfo_height()
+              for w in footer.winfo_children()))
         check('sidebar_time_fits_width', app.sidebar_time.winfo_reqwidth() < app.px(240))
         check('dpi_window_scaled_together', root.winfo_width() == app.px(1000) and root.winfo_height() == app.px(730))
+        # Selecting a tab must not move or shrink its label or the page below it.
+        positions = []
+        for index in range(3):
+            app.book.select(index)
+            root.update()
+            positions.append([(child.winfo_x(), child.winfo_y(), child.winfo_width(), child.winfo_height())
+                              for child in [root.nametowidget(app.book.tabs()[index])]])
+            capture(root, ('schedule', 'security', 'about')[index] + '-preview.png')
+        check('tabs_keep_same_page_bounds', positions[0] == positions[1] == positions[2])
+        app.book.select(0)
+        days = [child for child in root.nametowidget(app.book.tabs()[0]).winfo_children()
+                if child.winfo_class() == 'Frame'][1].winfo_children()
+        days[0].invoke()
+        check('weekday_click_toggles_off', not app.days[0].get())
+        # <<Invoke>> follows ttk's keyboard activation binding without depending
+        # on whichever desktop window the user currently has focused.
+        days[0].event_generate('<<Invoke>>')
+        root.update()
+        check('weekday_keyboard_activation_toggles_on', app.days[0].get())
         with patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
             check('window_x_really_exits_when_disabled', shutdown.call_count == 1)
@@ -70,7 +117,8 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         clock[0] = datetime(2026, 12, 10, 23, 0)
         app.tick(schedule=False)
         root.update()
-        check('scheduled_overlay_created', len(app.lock_windows) == 1 and app._blocked)
+        check('scheduled_overlay_created', len(app.lock_windows) == len(monitors()) and app._blocked)
+        check_coverage(app, 'scheduled', monitors())
         entry = tk.Entry(root)
         entry.insert(0, 'incorrect')
         app.emergency(entry)
@@ -81,7 +129,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         clock[0] += timedelta(minutes=15)
         ticks[0] += 900
         app.tick(schedule=False)
-        check('expiry_recreates_overlay', len(app.lock_windows) == 1 and app._blocked)
+        check('expiry_recreates_overlay', len(app.lock_windows) == len(monitors()) and app._blocked)
         entry.insert(0, TEST_PASSWORD)
         app.emergency(entry)
         check('quota_rejection_shown_in_ui', engine.status()['blocked'] and '次数' in app.lock_errors[0].cget('text'))
@@ -90,10 +138,31 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('verified_admin_stop', not engine.config['enabled'] and not app.lock_windows)
         app.start_preview()
         root.update()
+        check_coverage(app, 'preview', monitors())
         capture(app.lock_windows[0], 'lock-preview.png')
         check('preview_is_closeable', app.preview)
+        app.lock_windows[0].focus_force()
+        app.lock_windows[0].event_generate('<Escape>')
+        root.update()
+        check('preview_escape_cleans_all_monitors', not app.lock_windows)
+        app.start_preview()
+        app.preview_deadline = time.monotonic() - 1
+        app.tick(schedule=False)
+        check('preview_timeout_cleans_all_monitors', not app.lock_windows)
+        synthetic = [(0, 0, 800, 600), (-1024, -120, 1024, 768)]
+        with patch('app.monitors', return_value=synthetic):
+            app.start_preview()
+            check_coverage(app, 'simulated_negative_secondary', synthetic)
+            app.lock_windows[1].focus_force()
+            app.lock_windows[1].event_generate('<Escape>')
+            root.update()
+            check('preview_escape_from_secondary', not app.lock_windows)
+            app.start_preview()
+            deadline = app.preview_deadline
+        app.tick(schedule=False)
+        check_coverage(app, 'preview_monitor_change', monitors())
+        check('monitor_change_preserves_preview_deadline', app.preview_deadline == deadline)
         app.hide_lock()
-        check('preview_cleanup', not app.lock_windows)
         check('no_ui_callback_error', app.last_exception is None)
         # Native Windows hooks are installed with blocking permanently FALSE.
         guard = KeyboardGuard(lambda: False)
@@ -142,5 +211,5 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
     finally:
         app.shutdown()
 
-(BASE / 'ui-verification.json').write_text(json.dumps({'passed': True, 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
+(OUTPUT / 'ui-verification.json').write_text(json.dumps({'passed': True, 'monitors': monitors(), 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
 print(json.dumps({'passed': True, 'checks': len(report)}, ensure_ascii=False))

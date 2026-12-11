@@ -17,18 +17,23 @@ from tkinter import ttk, messagebox, simpledialog
 from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, strong_password
 from platform_windows import KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart
 
-BG = '#f3f1e9'
+BG = '#f2f5f3'
 PAPER = '#ffffff'
 INK = '#173c33'
 MUTED = '#67766f'
 GREEN = '#326a56'
 DARK = '#142d28'
-PALE = '#e5ede5'
+PALE = '#e8f0eb'
 FONT = 'Microsoft YaHei UI'
 
 def setup_dpi():
     try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except (AttributeError, OSError):
+        pass
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except (AttributeError, OSError):
         pass
 
@@ -93,22 +98,86 @@ class App:
         return round(value * self.ui_scale)
 
     def configure_styles(self):
+        from PIL import Image, ImageDraw, ImageTk
+
         style = ttk.Style(self.root)
         style.theme_use('clam')
+        # Image elements keep a flat, rounded shape in every interaction state.
+        # Draw above display resolution so checks and corners stay smooth at DPI scale.
+        self.style_images = []
+        def asset(size, draw):
+            factor = 4
+            canvas = Image.new('RGBA', tuple(self.px(v) * factor for v in size))
+            draw(ImageDraw.Draw(canvas), lambda v: self.px(v) * factor)
+            canvas = canvas.resize(tuple(self.px(v) for v in size), Image.Resampling.LANCZOS)
+            photo = ImageTk.PhotoImage(canvas, master=self.root)
+            self.style_images.append(photo)
+            return photo
+
+        def rounded(fill, outline=None):
+            return asset((28, 28), lambda d, p: d.rounded_rectangle(
+                (p(1), p(1), p(27), p(27)), radius=p(7), fill=fill,
+                outline=outline, width=p(1)))
+
         style.configure('.', font=(FONT, 10), background=BG, foreground=INK)
-        style.configure('TNotebook', background=BG, borderwidth=0)
-        style.configure('TNotebook.Tab', padding=self.px((18, 10)), background=PALE, foreground=INK)
-        style.map('TNotebook.Tab', background=[('selected', PAPER)])
+        style.configure('TNotebook', background=BG, borderwidth=0, tabmargins=self.px((0, 0, 0, 12)))
+        tab_idle, tab_selected, tab_hover = rounded(BG), rounded(PALE), rounded('#ecf1ee')
+        style.element_create('SleepGate.tab', 'image', tab_idle,
+                             ('selected', tab_selected), ('active', tab_hover), border=self.px(8), padding=0, sticky='nsew')
+        style.layout('TNotebook.Tab', [('SleepGate.tab', {'sticky': 'nsew', 'children': [
+            ('Notebook.padding', {'sticky': 'nsew', 'children': [('Notebook.label', {'sticky': 'nsew'})]})]})])
+        style.configure('TNotebook.Tab', padding=self.px((18, 11)), foreground=MUTED, relief='flat', shiftrelief=0)
+        style.map('TNotebook.Tab', foreground=[('selected', GREEN), ('active', INK)],
+                  padding=[], expand=[('selected', (0, 0, 0, 0))])
+        style.layout('TNotebook', [('Notebook.client', {'sticky': 'nswe'})])
+        style.configure('TNotebook', bordercolor=PAPER, lightcolor=PAPER, darkcolor=PAPER)
         style.configure('TFrame', background=BG)
         style.configure('Paper.TFrame', background=PAPER)
-        style.configure('TCheckbutton', background=PAPER)
+        def checkbox(selected=False, active=False, focus=False, disabled=False):
+            fill = ('#91a49b' if disabled else GREEN) if selected else PAPER
+            border = GREEN if active or focus else '#a9bab1'
+            def draw(d, p):
+                d.rounded_rectangle((p(2), p(2), p(20), p(20)), radius=p(4),
+                                    fill=fill, outline=fill if selected else border, width=p(1))
+                if selected:
+                    d.line([(p(6), p(11)), (p(10), p(15)), (p(16), p(8))],
+                           fill='white', width=p(2), joint='curve')
+                if focus:
+                    d.rounded_rectangle((p(0), p(0), p(22), p(22)), radius=p(6),
+                                        outline='#78a28e', width=p(1))
+            return asset((29, 23), draw)
+
+        style.element_create('SleepGate.check', 'image', checkbox(),
+                             ('disabled', 'selected', checkbox(True, disabled=True)),
+                             ('focus', 'selected', checkbox(True, focus=True)),
+                             ('focus', checkbox(focus=True)),
+                             ('active', 'selected', checkbox(True, active=True)),
+                             ('selected', checkbox(True)), ('active', checkbox(active=True)), sticky='w')
+        style.layout('TCheckbutton', [('Checkbutton.padding', {'sticky': 'nswe', 'children': [
+            ('SleepGate.check', {'side': 'left', 'sticky': 'w'}),
+            ('Checkbutton.label', {'side': 'left', 'sticky': 'w'})]})])
+        style.configure('TCheckbutton', background=PAPER, padding=self.px((0, 3)), indicatorspace=self.px(8))
+        style.map('TCheckbutton', background=[('active', PAPER)], foreground=[('disabled', MUTED)])
         style.configure('TLabel', background=PAPER)
-        style.configure('TEntry', fieldbackground='#f7f8f4', padding=self.px(8))
-        style.configure('TSpinbox', fieldbackground='#f7f8f4', padding=self.px(7))
-        style.configure('Primary.TButton', background=GREEN, foreground='white', padding=self.px((20, 11)), borderwidth=0, font=(FONT, 10, 'bold'))
-        style.map('Primary.TButton', background=[('active', '#254e40')])
-        style.configure('Secondary.TButton', background=PALE, foreground=INK, padding=self.px((16, 10)), borderwidth=0)
-        style.map('Secondary.TButton', background=[('active', '#d2e1d4')])
+        for field in ('TEntry', 'TSpinbox'):
+            style.configure(field, fieldbackground='#f8faf9', bordercolor='#d5dfd9',
+                            lightcolor='#d5dfd9', darkcolor='#d5dfd9', padding=self.px(8), arrowsize=self.px(14))
+            style.map(field, bordercolor=[('focus', GREEN)])
+        for name, normal, hover, pressed, foreground in (
+                ('Primary', GREEN, '#3c7963', '#285743', 'white'),
+                ('Secondary', PALE, '#dce9e0', '#cdded3', INK)):
+            element = 'SleepGate.' + name
+            style.element_create(element, 'image', rounded(normal),
+                                 ('pressed', rounded(pressed)), ('active', rounded(hover)),
+                                 ('focus', rounded(normal, '#78a28e')), border=self.px(8), padding=0, sticky='nsew')
+            style.layout(name + '.TButton', [(element, {'sticky': 'nsew', 'children': [
+                ('Button.padding', {'sticky': 'nsew', 'children': [('Button.label', {'sticky': 'nsew'})]})]})])
+            style.configure(name + '.TButton', foreground=foreground, padding=self.px((16, 11)),
+                            font=(FONT, 10, 'bold' if name == 'Primary' else 'normal'), anchor='center',
+                            relief='flat', shiftrelief=0)
+        style.configure('Paper.Secondary.TButton', background=PAPER)
+        style.configure('Lock.Secondary.TButton', background=DARK)
+        style.configure('Lock.Primary.TButton', background=DARK)
 
     def label(self, parent, text, size=10, color=INK, bg=PAPER, bold=False, **kwargs):
         if 'wraplength' in kwargs:
@@ -142,7 +211,7 @@ class App:
         area.pack(side='left', fill='both', expand=True, padx=self.px(28), pady=self.px(25))
         self.label(area, '到点，把夜晚留给休息。', 20, INK, BG, True).pack(anchor='w')
         self.label(area, '自动限制电脑交互，后台程序继续运行。', 10, MUTED, BG).pack(anchor='w', pady=self.px((8, 20)))
-        book = ttk.Notebook(area)
+        book = self.book = ttk.Notebook(area)
         book.pack(fill='both', expand=True)
         schedule = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
         security = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
@@ -199,7 +268,7 @@ class App:
         controls = tk.Frame(security, bg=PAPER)
         controls.pack(fill='x', pady=self.px(13))
         ttk.Checkbutton(controls, text='显示口令', variable=self.show_password, command=self.toggle_password).pack(side='left')
-        ttk.Button(controls, text='生成 32 位复杂口令', style='Secondary.TButton', command=self.generate).pack(side='right')
+        ttk.Button(controls, text='生成 32 位复杂口令', style='Paper.Secondary.TButton', command=self.generate).pack(side='right')
         self.label(security, '至少 16 位，包含字母、数字、符号中的两类；\n或使用至少 24 位的长口令。', 9, MUTED, justify='left').pack(anchor='w', pady=self.px((0, 15)))
         self.label(security, '建议把随机口令存在离床较远的位置。\n需要时可以取用，也让顺手解锁多一道门槛。', 10, INK, justify='left').pack(anchor='w', pady=self.px((0, 15)))
         self.label(security, '只在本机保存加盐口令摘要，不保存明文。\n请自行保存口令：忘记后没有在线找回功能。', 9, MUTED, justify='left').pack(anchor='w')
@@ -220,6 +289,9 @@ class App:
         ttk.Button(actions, text='预览锁屏 · 20 秒', style='Secondary.TButton', command=self.start_preview).pack(side='left', padx=self.px(12))
         ttk.Button(actions, text='后台运行', style='Secondary.TButton', command=self.run_background).pack(side='left')
         ttk.Button(actions, text='退出程序', style='Secondary.TButton', command=self.quit).pack(side='right')
+        # Reserve footer space before the expanding page, including on smaller displays.
+        actions.pack_configure(side='bottom', before=book)
+        self.notice.pack_configure(side='bottom', before=book)
 
     def load_form(self):
         c = self.engine.config
@@ -347,7 +419,8 @@ class App:
 
     def show_lock(self, preview=False):
         self.preview = preview
-        screens = [(max(0, self.root.winfo_x()), max(0, self.root.winfo_y()), self.px(940), self.px(610))] if preview or self.safe_test else monitors()
+        # Preview and scheduled locks must use exactly the same physical bounds.
+        screens = monitors()
         if not screens:
             screens = [(0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())]
         self.lock_screens = screens
@@ -356,13 +429,13 @@ class App:
             self.lock_windows.append(win)
             win.title('早睡锁 · 预览' if preview else '早睡锁 · 到休息时间了')
             win.configure(bg=DARK)
-            win.geometry(f'{width}x{height}{x:+d}{y:+d}')
-            if not preview and not self.safe_test:
-                win.overrideredirect(True)
+            win.geometry(f'{width}x{height}+0+0')
+            win.overrideredirect(True)
             win.attributes('-topmost', True)
             win.protocol('WM_DELETE_WINDOW', self.hide_lock if preview else lambda: None)
             if preview:
                 win.bind('<Escape>', lambda e: self.hide_lock())
+                win.bind('<Alt-F4>', lambda e: self.hide_lock())
             content = tk.Frame(win, bg=DARK)
             content.place(relx=0.5, rely=0.5, anchor='center')
             self.label(content, 'S L E E P G A T E', 10, '#a4bcad', DARK).pack(pady=self.px((0, 22)))
@@ -371,25 +444,25 @@ class App:
             label = self.label(content, '', 11, '#d6dfa8', DARK)
             label.pack(pady=self.px((0, 20)))
             self.lock_status.append(label)
-            if index == 0:
-                if preview:
-                    self.label(content, '预览模式 · 不拦截快捷键 · 20 秒后自动关闭', 10, '#bbcec3', DARK).pack(pady=self.px((0, 18)))
-                    ttk.Button(content, text='结束预览（也可按 Esc）', style='Secondary.TButton', command=self.hide_lock).pack()
-                else:
-                    self.label(content, '遇到急事？输入应急口令后立即临时放行。', 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
-                    entry = ttk.Entry(content, show='•', width=40, font=(FONT, 12))
-                    entry.pack(ipady=self.px(3))
-                    entry.bind('<Return>', lambda e, field=entry: self.emergency(field))
-                    error = self.label(content, '', 9, '#ffc7aa', DARK, wraplength=600)
-                    error.pack(pady=self.px((8, 8)))
-                    self.lock_errors.append(error)
-                    ttk.Button(content, text=f'应急放行 {self.engine.config["emergency_minutes"]} 分钟', style='Primary.TButton', command=lambda f=entry: self.emergency(f)).pack()
-                    tk.Button(content, text='验证口令后停用限制', fg='#b7c8c0', bg=DARK, activebackground=DARK, activeforeground='white', relief='flat', bd=0, cursor='hand2', font=(FONT, 9), command=lambda f=entry: self.disable_from_lock(f)).pack(pady=self.px((14, 0)))
-                    win.after(150, entry.focus_force)
+            if preview:
+                self.label(content, '全屏预览 · 不拦截快捷键 · 20 秒后自动关闭', 10, '#bbcec3', DARK).pack(pady=self.px((0, 18)))
+                ttk.Button(content, text='结束预览（也可按 Esc）', style='Lock.Secondary.TButton', command=self.hide_lock).pack()
+            elif index == 0:
+                self.label(content, '遇到急事？输入应急口令后立即临时放行。', 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
+                entry = ttk.Entry(content, show='•', width=40, font=(FONT, 12))
+                entry.pack(ipady=self.px(3))
+                entry.bind('<Return>', lambda e, field=entry: self.emergency(field))
+                error = self.label(content, '', 9, '#ffc7aa', DARK, wraplength=600)
+                error.pack(pady=self.px((8, 8)))
+                self.lock_errors.append(error)
+                ttk.Button(content, text=f'应急放行 {self.engine.config["emergency_minutes"]} 分钟', style='Lock.Primary.TButton', command=lambda f=entry: self.emergency(f)).pack()
+                tk.Button(content, text='验证口令后停用限制', fg='#b7c8c0', bg=DARK, activebackground=DARK, activeforeground='white', relief='flat', bd=0, cursor='hand2', font=(FONT, 9), command=lambda f=entry: self.disable_from_lock(f)).pack(pady=self.px((14, 0)))
+                win.after(150, entry.focus_force)
             else:
                 self.label(content, '请在主锁屏窗口输入应急口令。', 10, '#bbcec3', DARK).pack()
-            if not preview and not self.safe_test:
-                position_overlay(win, (x, y, width, height))
+            position_overlay(win, (x, y, width, height))
+        if preview:
+            self.lock_windows[0].after_idle(self.lock_windows[0].focus_force)
         self.update_lock()
 
     def hide_lock(self):
@@ -471,11 +544,13 @@ class App:
             self.sidebar_end.configure(text='至' + suffix + c['end'])
             if self.preview and time.monotonic() >= self.preview_deadline:
                 self.hide_lock()
+            if self.lock_windows and monitors() != self.lock_screens:
+                preview = self.preview
+                self.hide_lock()
+                self.show_lock(preview=preview)
             if state['blocked']:
                 self.status_label.configure(text='正在限制')
                 self.countdown_label.configure(text=f'本次至 {state["end"]:%H:%M}\n输入口令可应急放行。')
-                if self.lock_windows and not self.preview and not self.safe_test and monitors() != self.lock_screens:
-                    self.hide_lock()
                 if not self.lock_windows:
                     self.show_lock()
             elif state['grace_seconds'] > 0:
