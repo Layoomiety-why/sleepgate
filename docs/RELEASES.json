@@ -1,0 +1,217 @@
+{
+  "timestamp_shanghai": "2026-12-11T21:19:55+08:00",
+  "repository": "https://github.com/Layoomiety-why/sleepgate",
+  "private": true,
+  "latest": "0.3.1",
+  "releases": [
+    {
+      "version": "0.2.0",
+      "git_commit": "19948a2a67f3cb13c5f08762f4077ea283629f69",
+      "exe_sha256": "c3b95aecbfd4adb8503beb27b0dbf973dde8f2ba524713565b6b7c5136f5ae8c",
+      "zip_sha256": "e518d78eebb682465bdc7fc9e4ff44fa3147a1b2842d23f82a021134e0f82fd4",
+      "asset_names": [
+        "SleepGate-v0.2.0-windows.zip",
+        "SleepGate-v0.2.0-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.0",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 15,
+        "version": "0.2.0"
+      },
+      "timestamp_shanghai": "2026-12-11T21:05:38+08:00"
+    },
+    {
+      "version": "0.2.1",
+      "git_commit": "6659cba6b8856ef488a2acbca8e42e5683b7ca8e",
+      "exe_sha256": "4e95c3adf411152ff0284136f39921be05c5d0f73c726a47eba1ca33c4da4824",
+      "zip_sha256": "f7e61042b0a906f77656a222aab93c6a9395892a74dc548b2c1a7ab5d1ca3f6f",
+      "asset_names": [
+        "SleepGate-v0.2.1-windows.zip",
+        "SleepGate-v0.2.1-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.1",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 15,
+        "version": "0.2.1"
+      },
+      "timestamp_shanghai": "2026-12-11T21:04:07+08:00"
+    },
+    {
+      "version": "0.2.2",
+      "git_commit": "4e8302393f3079bd91b6f8051ab8d06a94a65628",
+      "exe_sha256": "dfc7584a586cac837f735888fcd224ac2c34a375c17da5a3ce332dc7f80a378d",
+      "zip_sha256": "2ab78f606b1cc4096a473e84d6dbf0d9bf2f3880f1c5dbe40394971de5ca0489",
+      "asset_names": [
+        "SleepGate-v0.2.2-windows.zip",
+        "SleepGate-v0.2.2-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.2",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 21,
+        "version": "0.2.2"
+      },
+      "timestamp_shanghai": "2026-12-11T21:03:51+08:00"
+    },
+    {
+      "version": "0.2.3",
+      "git_commit": "763135b0dee38028b4b7e24d2640484cdefda0b9",
+      "exe_sha256": "3d08c56793d3f3c9a95b96e07cf9985d169f605dd9e9e3fd861cb13b56348a99",
+      "zip_sha256": "483bb694f6ae5bcbe0ec98c2f9d4383d4efbe62d7b849e06f8df92924a109561",
+      "asset_names": [
+        "SleepGate-v0.2.3-windows.zip",
+        "SleepGate-v0.2.3-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.3",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 22,
+        "version": "0.2.3"
+      },
+      "timestamp_shanghai": "2026-12-11T21:05:29+08:00"
+    },
+    {
+      "version": "0.2.4",
+      "git_commit": "9e2b34cf8e700c086236efeb57214f97f1844e12",
+      "exe_sha256": "88ecc8587f388e4c521b0b896af29e3f2604b05baf30c5cfa75e26a6768e13e4",
+      "zip_sha256": "153eaa004cfbcf82126b481112837c3b73e55440ed7cb3b60f9011a1c009aecb",
+      "asset_names": [
+        "SleepGate-v0.2.4-windows.zip",
+        "SleepGate-v0.2.4-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.4",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 27,
+        "version": "0.2.4"
+      },
+      "timestamp_shanghai": "2026-12-11T21:05:47+08:00"
+    },
+    {
+      "version": "0.2.5",
+      "git_commit": "d38f7a2007f0a95052fbb5e8ade5aeddcef1c3c7",
+      "exe_sha256": "35eac789d703b0adae976857bf60870b7a8e14e95745e3c58944da5f32cfe150",
+      "zip_sha256": "4396da65fd6dae7306fe725183fe1eff29c53d06451e3c0e23d35965cee699db",
+      "asset_names": [
+        "SleepGate-v0.2.5-windows.zip",
+        "SleepGate-v0.2.5-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.5",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 27,
+        "version": "0.2.5"
+      },
+      "timestamp_shanghai": "2026-12-11T21:08:12+08:00"
+    },
+    {
+      "version": "0.2.6",
+      "git_commit": "1989d671022d2a2b653ee635a3afd34facd8889a",
+      "exe_sha256": "37817c1140b18c23b6ebe53743d2cfe90bd0ddd77b4f07d5c7fda5b34d83940c",
+      "zip_sha256": "2ab1c15bb8ff33b7a1b93ddecd8c89be8a5f947b0207e2c09cd0e76aa40e04dc",
+      "asset_names": [
+        "SleepGate-v0.2.6-windows.zip",
+        "SleepGate-v0.2.6-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.6",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 30,
+        "version": "0.2.6"
+      },
+      "timestamp_shanghai": "2026-12-11T21:08:28+08:00"
+    },
+    {
+      "version": "0.2.7",
+      "git_commit": "755a4bfe9b1e6bdd48ad2b32549c1d0c9dc7e1e2",
+      "exe_sha256": "e46b518b0c004f6d37c3bd435201e88a9344dd05f86b8ffb78244fdb8026b1ea",
+      "zip_sha256": "2b06d5bb5adfc947cdb65ff681c74771fc16f2b584d1842ca4b1e8eeef7878b8",
+      "asset_names": [
+        "SleepGate-v0.2.7-windows.zip",
+        "SleepGate-v0.2.7-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.7",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 30,
+        "version": "0.2.7"
+      },
+      "timestamp_shanghai": "2026-12-11T21:10:28+08:00"
+    },
+    {
+      "version": "0.2.8",
+      "git_commit": "4fb69701c938c8c27d701f78db87e02b41d9cff7",
+      "exe_sha256": "f3c09c34932b0de89f94d6ce97381839837f89e916c9a69bc18277f056d4efb0",
+      "zip_sha256": "8993df9af687b1c5ee46d452c6da893fcaa5044b24e45f995c621162a0153591",
+      "asset_names": [
+        "SleepGate-v0.2.8-windows.zip",
+        "SleepGate-v0.2.8-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.2.8",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 30,
+        "version": "0.2.8"
+      },
+      "timestamp_shanghai": "2026-12-11T21:11:44+08:00"
+    },
+    {
+      "version": "0.3.0",
+      "git_commit": "5c566c49a67baadc2b7ec1b78027f0d2328eeb24",
+      "exe_sha256": "35d2a910560177ea05bf2ec0c9c4b9271ee6599a079b7a6dd8e0606727189a13",
+      "zip_sha256": "3c128fb5b51ca77eb25d2c9e3a0f30df8851af5e92c44fee9cf82c754b66092e",
+      "asset_names": [
+        "SleepGate-v0.3.0-windows.zip",
+        "SleepGate-v0.3.0-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.3.0",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 33,
+        "version": "0.3.0"
+      },
+      "timestamp_shanghai": "2026-12-11T21:14:00+08:00"
+    },
+    {
+      "version": "0.3.1",
+      "git_commit": "51a94fa5ed52e93582ba8b4e74b366746c00eb43",
+      "exe_sha256": "7c21efe1f3435e13c0de9a4e6d19922ee2d64ff73c965d9f267b96b7d7439daa",
+      "zip_sha256": "49ea5de0a9374baf56fb810c2609f4e279ea720fb01d819be3ead7e2bec9f8a3",
+      "asset_names": [
+        "SleepGate-v0.3.1-windows.zip",
+        "SleepGate-v0.3.1-windows.zip.sha256"
+      ],
+      "url": "https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.3.1",
+      "remote_download_verified": true,
+      "published": true,
+      "self_check": {
+        "passed": true,
+        "checks": 33,
+        "version": "0.3.1"
+      },
+      "timestamp_shanghai": "2026-12-11T21:19:30+08:00"
+    }
+  ]
+}

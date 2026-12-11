@@ -1,5 +1,5 @@
 {
-  "phase": "local_tools_verified",
+  "phase": "remote_releases_verified",
   "policy_tests": {
     "passed": true,
     "tests": 28
@@ -23,5 +23,10 @@
     "0.3.1": 33
   },
   "application_rebuilt": false,
-  "application_redeployed": false
+  "application_redeployed": false,
+  "private_repository": true,
+  "verified_tags": 11,
+  "published_releases": 11,
+  "remote_package_downloads_verified": 11,
+  "latest_release": "0.3.1"
 }

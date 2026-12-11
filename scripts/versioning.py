@@ -300,7 +300,7 @@ def connect():
         existing = json.loads(result.stdout)
         # An interrupted run may safely reuse its own, registered repository.
         previous = read_json(EVIDENCE / 'repository.json') if (EVIDENCE / 'repository.json').exists() else {}
-        if not existing['private'] or (existing['size'] != 0 and previous.get('repo') != repo):
+        if not existing['private'] or (git('ls-remote', existing['clone_url']) and previous.get('repo') != repo):
             raise RuntimeError('Same-name nonempty or public repository exists; refusing to overwrite')
     elif b'404' in result.stderr or b'Not Found' in result.stderr:
         gh('repo', 'create', repo, '--private', '--disable-wiki', '--description',
@@ -367,7 +367,7 @@ def publish(version, repo=None):
     if not details['private']:
         raise RuntimeError('Publishing requires a private repository')
     tag = 'v' + version
-    remote_commit = git('ls-remote', 'origin', f'refs/tags/{tag}^{{}}').split()
+    remote_commit = git('ls-remote', details['clone_url'], f'refs/tags/{tag}^{{}}').split()
     if not remote_commit or remote_commit[0] != entry['git_commit']:
         raise RuntimeError('Push the exact annotated tag before publishing')
     folder = ROOT / 'releases' / tag
