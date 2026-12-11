@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.2.7'
+VERSION = '0.2.8'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
     'days': list(range(7)), 'emergency_minutes': 15, 'max_emergencies': 1,

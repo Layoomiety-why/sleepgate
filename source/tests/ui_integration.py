@@ -17,7 +17,7 @@ from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, c
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'ui-preview-0.2.7'
+OUTPUT = BASE / 'verification' / 'visible-input-0.2.8'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -200,6 +200,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.start.set('23:00')
         app.end.set('07:00')
         check('main_window_has_no_exit_button', all('退出' not in child.cget('text') for child in footer.winfo_children()))
+        check('footer_has_no_background_button', [child.cget('text') for child in footer.winfo_children()] == ['保存设置', '预览锁屏'])
         with patch('app.TrayIcon', side_effect=RuntimeError('test tray failure')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
             root.update()
@@ -353,7 +354,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         clock[0] = datetime(2026, 12, 10, 23, 0)
         check('minimized_timer_automatically_creates_lock', wait_until(root, lambda: len(app.lock_windows) == len(monitors()) and app._blocked))
         check_coverage(app, 'scheduled', monitors())
+        app.lock_entry.insert(0, TEST_PASSWORD)
+        check('scheduled_password_input_is_visible', app.lock_entry.cget('show') == '' and app.lock_entry.get() == TEST_PASSWORD)
         capture(app.lock_windows[0], 'scheduled-lock-preview.png')
+        app.lock_entry.delete(0, 'end')
         entry = tk.Entry(root)
         entry.insert(0, 'incorrect')
         app.unlock_current_window(entry)
@@ -383,7 +387,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.start_preview()
         root.update()
         check_coverage(app, 'preview', monitors())
+        app.lock_entry.insert(0, 'Sleepgate')
+        check('preview_password_input_is_visible', app.lock_entry.cget('show') == '' and app.lock_entry.get() == 'Sleepgate')
         capture(app.lock_windows[0], 'lock-preview.png')
+        app.lock_entry.delete(0, 'end')
         check('preview_has_real_password_entry', app.preview and app.lock_entry.winfo_class() == 'TEntry')
         check('preview_mark_and_password_hint_visible', {'锁屏预览', '输入 Sleepgate 退出预览'}.issubset({w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'Label'}))
         check('preview_has_no_end_button', not any('结束预览' in w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'TButton'))

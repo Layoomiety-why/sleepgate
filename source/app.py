@@ -461,7 +461,6 @@ class App:
         self.save_button = ttk.Button(actions, text='保存设置', style='Primary.TButton', command=self.save)
         self.save_button.pack(side='left')
         ttk.Button(actions, text='预览锁屏', style='Secondary.TButton', command=self.start_preview).pack(side='left', padx=self.px(12))
-        ttk.Button(actions, text='后台运行', style='Secondary.TButton', command=self.run_background).pack(side='left')
         # Reserve footer space before the expanding page, including on smaller displays.
         actions.pack_configure(side='bottom', before=book)
         self.notice.pack_configure(side='bottom', before=book)
@@ -737,7 +736,7 @@ class App:
             if index == 0:
                 hint = '输入 Sleepgate 退出预览' if preview else '输入口令，本次时段不再限制；下次计划自动恢复。'
                 self.label(content, hint, 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
-                entry = ttk.Entry(content, show='•', width=40, font=(FONT, 12))
+                entry = ttk.Entry(content, show='', width=40, font=(FONT, 12))
                 self.lock_entry = entry
                 entry.pack(ipady=self.px(3))
                 entry.bind('<Return>', lambda e, field=entry: self.unlock_current_window(field))
