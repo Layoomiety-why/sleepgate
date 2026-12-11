@@ -9,9 +9,9 @@ import os
 import queue
 from pathlib import Path
 import sys
-import time
 import traceback
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk, messagebox
 
 from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, minutes
@@ -227,14 +227,14 @@ class App:
         self.lock_windows = []
         self.lock_status = []
         self.lock_errors = []
+        self.lock_entry = None
         self.preview = False
-        self.preview_deadline = 0
         self._blocked = False
         self._last_warning = None
         self.warning_window = None
         self.warning_start = None
         self.warning_countdown = None
-        self.guard = KeyboardGuard(lambda: self._blocked and self.engine.config['keyboard_guard'] and not self.safe_test)
+        self.guard = KeyboardGuard(lambda: self._blocked and not self.preview and not self.safe_test)
         self.guard_error = None
         self.last_exception = None
         self.hook_refresh = 0
@@ -340,17 +340,21 @@ class App:
                 ('Secondary', PALE, '#dce9e0', '#cdded3', INK)):
             element = 'SleepGate.' + name
             style.element_create(element, 'image', rounded(normal),
-                                 ('pressed', rounded(pressed)), ('active', rounded(hover)),
+                                 ('disabled', rounded('#e0e5e2')), ('pressed', rounded(pressed)), ('active', rounded(hover)),
                                  ('focus', rounded(normal, '#78a28e')), border=self.px(8), padding=0, sticky='nsew')
             style.layout(name + '.TButton', [(element, {'sticky': 'nsew', 'children': [
                 ('Button.padding', {'sticky': 'nsew', 'children': [('Button.label', {'sticky': 'nsew'})]})]})])
             style.configure(name + '.TButton', foreground=foreground, padding=self.px((16, 11)),
                             font=(FONT, 10, 'bold' if name == 'Primary' else 'normal'), anchor='center',
                             relief='flat', shiftrelief=0)
-        style.configure('Paper.Secondary.TButton', background=PAPER)
-        style.configure('Lock.Secondary.TButton', background=DARK)
-        style.configure('Lock.Primary.TButton', background=DARK)
+            style.map(name + '.TButton', foreground=[('disabled', '#87968e')],
+                      background=[('disabled', BG), ('!disabled', BG)])
+        for prefix, background in (('Paper', PAPER), ('Lock', DARK)):
+            for name in ('Primary', 'Secondary'):
+                style.configure(f'{prefix}.{name}.TButton', background=background)
+                style.map(f'{prefix}.{name}.TButton', background=[('disabled', background), ('!disabled', background)])
         style.configure('Time.Secondary.TButton', background=PAPER, font=(FONT, 20), padding=self.px((14, 10)))
+        style.map('Time.Secondary.TButton', background=[('disabled', PAPER), ('!disabled', PAPER)])
 
     def label(self, parent, text, size=10, color=INK, bg=PAPER, bold=False, **kwargs):
         if 'wraplength' in kwargs:
@@ -384,6 +388,8 @@ class App:
         area.pack(side='left', fill='both', expand=True, padx=self.px(28), pady=self.px(25))
         self.label(area, '到点，把夜晚留给休息。', 20, INK, BG, True).pack(anchor='w')
         self.label(area, '自动限制电脑交互，后台程序继续运行。', 10, MUTED, BG).pack(anchor='w', pady=self.px((8, 20)))
+        self.plan_status = self.label(area, '', 10, GREEN, PALE, True, padx=self.px(14), pady=self.px(8))
+        self.plan_status.pack(anchor='w', pady=self.px((0, 16)))
         book = self.book = ttk.Notebook(area)
         book.pack(fill='both', expand=True)
         schedule = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
@@ -393,15 +399,14 @@ class App:
         book.add(security, text='应急口令')
         book.add(about, text='运行说明')
 
-        self.enabled = tk.BooleanVar()
         self.start = tk.StringVar()
         self.end = tk.StringVar()
         self.days = [tk.BooleanVar() for _ in range(7)]
         self.autostart = tk.BooleanVar()
-        self.keyboard = tk.BooleanVar()
         self.current_password = tk.StringVar()
+        self.display_password = None
+        self.copy_reset = None
 
-        ttk.Checkbutton(schedule, text='启用定时限制（保存后生效）', variable=self.enabled).pack(anchor='w', pady=self.px((0, 20)))
         times = tk.Frame(schedule, bg=PAPER)
         times.pack(fill='x')
         self.time_buttons = []
@@ -421,22 +426,31 @@ class App:
             ttk.Checkbutton(week, text=text, variable=self.days[i]).pack(side='left', padx=self.px((0, 11)))
         self.label(schedule, '口令解锁后，本次时段不再限制；下一次计划自动恢复。', 9, MUTED).pack(anchor='w', pady=self.px((18, 14)))
         ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart).pack(anchor='w', pady=self.px(5))
-        ttk.Checkbutton(schedule, text='限制期间拦截 Alt+Tab、Win 键等常用切换快捷键', variable=self.keyboard).pack(anchor='w', pady=self.px(5))
         self.label(schedule, '锁屏覆盖所有显示器；关闭主窗口后仍在托盘继续运行。', 9, MUTED, wraplength=590, justify='left').pack(anchor='w', pady=self.px((17, 0)))
 
         self.password_hint = self.label(security, '', 11, INK, bold=True)
         self.password_hint.pack(anchor='w', pady=self.px((0, 14)))
-        self.label(security, '当前口令（64 位）', color=MUTED).pack(anchor='w', pady=self.px((0, 8)))
-        self.password_entry = ttk.Entry(security, textvariable=self.current_password, state='readonly', font=('Consolas', 9), width=64)
-        self.password_entry.pack(fill='x')
-        self.update_password_button = ttk.Button(security, text='更新口令', style='Paper.Secondary.TButton', command=self.update_password)
-        self.update_password_button.pack(anchor='w', pady=self.px((16, 0)))
+        card = tk.Frame(security, bg=PALE, padx=self.px(18), pady=self.px(22))
+        card.pack(fill='x', pady=self.px((4, 20)))
+        self.label(card, '当前口令 · 64 位', 9, MUTED, PALE).pack(anchor='w', pady=self.px((0, 16)))
+        self.password_font = tkfont.Font(root=self.root, family='Consolas', size=11)
+        self.password_display = tk.Label(card, textvariable=self.current_password, font=self.password_font,
+                                         bg=PALE, fg=INK, anchor='w', borderwidth=0, highlightthickness=0, padx=0, pady=self.px(8))
+        self.password_display.pack(fill='x')
+        self.password_display.bind('<Configure>', self.fit_password)
+        password_actions = tk.Frame(security, bg=PAPER)
+        password_actions.pack(anchor='w')
+        self.copy_password_button = ttk.Button(password_actions, text='复制口令', style='Paper.Primary.TButton', command=self.copy_password)
+        self.copy_password_button.pack(side='left', padx=self.px((0, 12)))
+        self.update_password_button = ttk.Button(password_actions, text='更新口令', style='Paper.Secondary.TButton', command=self.update_password)
+        self.update_password_button.pack(side='left')
 
         body = ('1. 首次启动默认关闭限制；设置口令并保存后才会生效。\n\n'
-                '2. 应急口令页显示当前 64 位口令，点击“更新口令”\n   自动生成并保存。保存设置前只需确认已备份。\n\n'
+                '2. 应急口令页可一键复制当前 64 位口令。点击“更新口令”\n   自动生成并保存。保存设置前只需确认已备份。\n\n'
                 '3. 到点全屏遮挡，后台下载、计算和未保存文件保持运行。\n   没有强制关机，也不结束你的工作程序。\n\n'
                 '4. 点 X 只收进托盘。需退出时，右键托盘月亮图标选择\n   “退出并停用定时限制”；下次需手动重新启用。\n\n'
-                '5. 到点前五分钟会弹出提醒。锁屏后输对口令，\n   本次时段不再限制，下一次计划仍会自动开始。')
+                '5. 到点前五分钟提醒；锁屏后输对口令放行本次。\n   正式限制时固定拦截 Alt+Tab、Win 等切换快捷键。\n\n'
+                '6. 预览不自动结束，输入 Sleepgate 解锁退出。\n   预览不拦截快捷键，也不改变真实放行记录。')
         self.label(about, body, 10, INK, justify='left').pack(anchor='w')
         self.label(about, '数据位置：' + str(self.engine.directory), 9, MUTED, wraplength=580, justify='left').pack(anchor='w', pady=self.px((20, 0)))
 
@@ -444,27 +458,46 @@ class App:
         self.notice.pack(anchor='w', pady=self.px((13, 9)))
         actions = tk.Frame(area, bg=BG)
         actions.pack(fill='x')
-        ttk.Button(actions, text='保存设置', style='Primary.TButton', command=self.save).pack(side='left')
-        ttk.Button(actions, text='预览锁屏 · 20 秒', style='Secondary.TButton', command=self.start_preview).pack(side='left', padx=self.px(12))
+        self.save_button = ttk.Button(actions, text='保存设置', style='Primary.TButton', command=self.save)
+        self.save_button.pack(side='left')
+        ttk.Button(actions, text='预览锁屏', style='Secondary.TButton', command=self.start_preview).pack(side='left', padx=self.px(12))
         ttk.Button(actions, text='后台运行', style='Secondary.TButton', command=self.run_background).pack(side='left')
         # Reserve footer space before the expanding page, including on smaller displays.
         actions.pack_configure(side='bottom', before=book)
         self.notice.pack_configure(side='bottom', before=book)
+        for variable in (self.start, self.end, self.autostart, *self.days):
+            variable.trace_add('write', lambda *args: self.refresh_settings_state())
+
+    def form_settings(self):
+        return dict(start=self.start.get(), end=self.end.get(),
+                    days=[i for i, var in enumerate(self.days) if var.get()], autostart=self.autostart.get())
+
+    def settings_changed(self):
+        saved = self.engine.config
+        return any(value != (sorted(saved[key]) if key == 'days' else saved[key])
+                   for key, value in self.form_settings().items())
+
+    def refresh_settings_state(self):
+        enabled = self.engine.config['enabled']
+        self.plan_status.configure(text='定时限制：' + ('已启用' if enabled else '未启用'),
+                                   fg=GREEN if enabled else MUTED, bg=PALE if enabled else '#e8ece9')
+        idle = enabled and not self.settings_changed()
+        self.save_button.configure(text='已启用' if idle else '保存设置', state='disabled' if idle else 'normal')
 
     def load_form(self):
         c = self.engine.config
-        self.enabled.set(c['enabled'])
         self.start.set(c['start'])
         self.end.set(c['end'])
         self.autostart.set(c['autostart'])
-        self.keyboard.set(c['keyboard_guard'])
         for i, var in enumerate(self.days):
             var.set(i in c['days'])
         self.refresh_password()
+        self.refresh_settings_state()
 
     def refresh_password(self):
         record = self.engine.config.get('password')
         self.password_hint.configure(text='已设置口令' if record else '尚未设置口令')
+        self.display_password = None
         value = '尚未设置，点击“更新口令”自动生成。'
         if record:
             value = '旧版口令无法显示，点击“更新口令”生成新口令。'
@@ -474,10 +507,41 @@ class App:
                     if len(recovered) != 64 or not verify_password(recovered, record):
                         raise ValueError('口令显示记录不匹配。')
                     value = recovered
+                    self.display_password = recovered
                 except (ValueError, OSError):
                     value = '当前口令无法显示，点击“更新口令”生成新口令。'
         self.current_password.set(value)
-        self.password_entry.xview_moveto(0)
+        if self.copy_reset is not None:
+            self.root.after_cancel(self.copy_reset)
+            self.copy_reset = None
+        self.copy_password_button.configure(text='复制口令', state='normal' if self.display_password else 'disabled')
+        self.fit_password()
+
+    def fit_password(self, event=None):
+        width = self.password_display.winfo_width()
+        if width <= 1:
+            return
+        for size in range(11, 5, -1):
+            self.password_font.configure(size=size)
+            if self.password_font.measure(self.current_password.get()) <= width:
+                break
+
+    def copy_password(self):
+        if self.display_password is None:
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.display_password)
+            if self.copy_reset is not None:
+                self.root.after_cancel(self.copy_reset)
+            self.copy_password_button.configure(text='已复制')
+            self.copy_reset = self.root.after(1800, self.reset_copy_feedback)
+        except tk.TclError:
+            self.notice.configure(text='复制失败，请重试。', fg='#a34435')
+
+    def reset_copy_feedback(self):
+        self.copy_reset = None
+        self.copy_password_button.configure(text='复制口令')
 
     def pick_time(self, variable, caption):
         self.hide_warning()
@@ -499,11 +563,11 @@ class App:
             self.notice.configure(text='口令更新失败，原口令仍然有效。请重试。', fg='#a34435')
 
     def save(self):
+        if self.engine.config['enabled'] and not self.settings_changed():
+            return
         try:
             candidate = copy.deepcopy(self.engine.config)
-            candidate.update(enabled=self.enabled.get(), start=self.start.get(), end=self.end.get(),
-                             days=[i for i, v in enumerate(self.days) if v.get()],
-                             autostart=self.autostart.get(), keyboard_guard=self.keyboard.get())
+            candidate.update(self.form_settings(), enabled=True, keyboard_guard=True)
             from core import validate
             validate(candidate)
             if not candidate.get('password'):
@@ -523,6 +587,7 @@ class App:
             self.notice.configure(text='设置已保存。' + ('定时限制已启用。' if candidate['enabled'] else '当前未启用限制。'), fg=GREEN)
             self.tick(schedule=False)
         except (ValueError, OSError) as e:
+            self.refresh_settings_state()
             self.notice.configure(text=str(e), fg='#a34435')
 
     def confirm_save(self, candidate):
@@ -570,6 +635,9 @@ class App:
         if self.closing:
             return
         self.closing = True
+        if self.copy_reset is not None:
+            self.root.after_cancel(self.copy_reset)
+            self.copy_reset = None
         self._blocked = False
         self.hide_warning()
         self.guard.close()
@@ -632,9 +700,10 @@ class App:
             self.warning_countdown.configure(text=format_duration(seconds))
 
     def start_preview(self):
+        self.tick(schedule=False)
         if self.lock_windows:
             return
-        self.preview_deadline = time.monotonic() + 20
+        self.hide_warning()
         self.show_lock(preview=True)
 
     def show_lock(self, preview=False):
@@ -652,36 +721,34 @@ class App:
             win.geometry(f'{width}x{height}+0+0')
             win.overrideredirect(True)
             win.attributes('-topmost', True)
-            win.protocol('WM_DELETE_WINDOW', self.hide_lock if preview else lambda: None)
-            if preview:
-                win.bind('<Escape>', lambda e: self.hide_lock())
-                win.bind('<Alt-F4>', lambda e: self.hide_lock())
+            win.protocol('WM_DELETE_WINDOW', lambda: None)
+            win.bind('<Escape>', lambda e: 'break')
+            win.bind('<Alt-F4>', lambda e: 'break')
             content = tk.Frame(win, bg=DARK)
             content.place(relx=0.5, rely=0.5, anchor='center')
             self.label(content, 'S L E E P G A T E', 10, '#a4bcad', DARK).pack(pady=self.px((0, 22)))
+            if preview:
+                self.label(content, '锁屏预览', 11, '#d6dfa8', DARK, True).pack(pady=self.px((0, 18)))
             self.label(content, '今天就到这里。', 34, '#f5f0d7', DARK, True).pack()
             self.label(content, '电脑替你守住时间，接下来安心休息。', 12, '#bbcec3', DARK).pack(pady=self.px((17, 18)))
             label = self.label(content, '', 11, '#d6dfa8', DARK)
             label.pack(pady=self.px((0, 20)))
             self.lock_status.append(label)
-            if preview:
-                self.label(content, '全屏预览 · 不拦截快捷键 · 20 秒后自动关闭', 10, '#bbcec3', DARK).pack(pady=self.px((0, 18)))
-                ttk.Button(content, text='结束预览（也可按 Esc）', style='Lock.Secondary.TButton', command=self.hide_lock).pack()
-            elif index == 0:
-                self.label(content, '输入口令，本次时段不再限制；下次计划自动恢复。', 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
+            if index == 0:
+                hint = '输入 Sleepgate 退出预览' if preview else '输入口令，本次时段不再限制；下次计划自动恢复。'
+                self.label(content, hint, 10, '#bbcec3', DARK).pack(pady=self.px((0, 10)))
                 entry = ttk.Entry(content, show='•', width=40, font=(FONT, 12))
+                self.lock_entry = entry
                 entry.pack(ipady=self.px(3))
                 entry.bind('<Return>', lambda e, field=entry: self.unlock_current_window(field))
                 error = self.label(content, '', 9, '#ffc7aa', DARK, wraplength=600)
                 error.pack(pady=self.px((8, 8)))
                 self.lock_errors.append(error)
-                ttk.Button(content, text='解锁本次时段', style='Lock.Primary.TButton', command=lambda f=entry: self.unlock_current_window(f)).pack()
+                ttk.Button(content, text='解锁预览' if preview else '解锁本次时段', style='Lock.Primary.TButton', command=lambda f=entry: self.unlock_current_window(f)).pack()
                 win.after(150, entry.focus_force)
             else:
-                self.label(content, '请在主锁屏窗口输入应急口令。', 10, '#bbcec3', DARK).pack()
+                self.label(content, '请在主锁屏窗口输入' + (' Sleepgate 退出预览。' if preview else '应急口令。'), 10, '#bbcec3', DARK).pack()
             position_overlay(win, (x, y, width, height))
-        if preview:
-            self.lock_windows[0].after_idle(self.lock_windows[0].focus_force)
         self.update_lock()
 
     def hide_lock(self):
@@ -693,6 +760,7 @@ class App:
         self.lock_windows.clear()
         self.lock_status.clear()
         self.lock_errors.clear()
+        self.lock_entry = None
         self.preview = False
         self.lock_screens = None
 
@@ -701,6 +769,19 @@ class App:
             label.configure(text=text)
 
     def unlock_current_window(self, entry):
+        if self.preview:
+            # A due real restriction always takes priority, including between ticks.
+            if self.engine.status()['blocked']:
+                self.tick(schedule=False)
+                return
+            if entry.get().strip().casefold() == 'sleepgate':
+                self.hide_lock()
+                self.restore()
+                self.notice.configure(text='预览已结束，定时设置和应急记录未改变。', fg=GREEN)
+            else:
+                self.lock_error('预览口令不正确，请输入 Sleepgate。')
+                entry.delete(0, 'end')
+            return
         try:
             self.engine.unlock_current_window(entry.get())
             entry.delete(0, 'end')
@@ -716,7 +797,7 @@ class App:
         if not self.lock_windows:
             return
         if self.preview:
-            text = '正式启用后，按你保存的时段自动运行。'
+            text = '预览模式 · 不拦截快捷键 · 不影响应急记录'
         else:
             state = self.engine.status()
             text = f'本次限制至 {state["end"]:%H:%M}  ·  口令解锁只放行本次时段' if state['end'] else '正在更新状态…'
@@ -734,12 +815,13 @@ class App:
             state = self.engine.status()
             self._blocked = state['blocked']
             c = self.engine.config
+            self.refresh_settings_state()
+            if self.preview and state['blocked']:
+                self.hide_lock()
             self.update_warning()
             self.sidebar_time.configure(text=c['start'])
             suffix = '次日 ' if c['end'] < c['start'] else ''
             self.sidebar_end.configure(text='至' + suffix + c['end'])
-            if self.preview and time.monotonic() >= self.preview_deadline:
-                self.hide_lock()
             if self.lock_windows and monitors() != self.lock_screens:
                 preview = self.preview
                 self.hide_lock()

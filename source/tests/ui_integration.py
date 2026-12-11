@@ -7,18 +7,17 @@ from pathlib import Path
 import sys
 import tempfile
 import tkinter as tk
-import tkinter.font as tkfont
 from unittest.mock import patch
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import App, SaveConfirmation, TimePicker, setup_dpi
-from core import Engine, hash_password, verify_password
+from core import VERSION, Engine, hash_password, verify_password
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, current_app_identity, monitors, position_overlay, set_app_identity, window_app_identity, unprotect_password
 from PIL import ImageGrab
 
 BASE = Path(__file__).resolve().parents[2]
-OUTPUT = BASE / 'verification' / 'password-page-0.2.6'
+OUTPUT = BASE / 'verification' / 'ui-preview-0.2.7'
 OUTPUT.mkdir(parents=True, exist_ok=True)
 TEST_PASSWORD = 'Local-UI-integration!2026'
 report = []
@@ -27,6 +26,11 @@ def check(name, value):
     if not value:
         raise AssertionError(name)
     report.append({'name': name, 'passed': True})
+
+def widgets(parent):
+    for child in parent.winfo_children():
+        yield child
+        yield from widgets(child)
 
 def capture(root, name):
     was_topmost = root.attributes('-topmost')
@@ -138,9 +142,31 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
     root = tk.Tk()
     app = App(root, engine, safe_test=True)
     try:
+        clipboard_before = root.clipboard_get()
+    except tk.TclError:
+        clipboard_before = None
+    try:
         root.update()
         check('native_window_taskbar_identity', app.taskbar_identity == APP_USER_MODEL_ID and window_app_identity(root) == APP_USER_MODEL_ID)
         check('first_launch_disabled', not engine.config['enabled'] and not app.lock_windows)
+        check('top_status_initially_disabled', app.plan_status.cget('text') == '定时限制：未启用')
+        check('disabled_schedule_offers_save', app.save_button.cget('text') == '保存设置' and not app.save_button.instate(['disabled']))
+        check('removed_enable_and_keyboard_controls', not hasattr(app, 'enabled') and not hasattr(app, 'keyboard'))
+        check('missing_password_cannot_be_copied', app.copy_password_button.instate(['disabled']))
+        with patch.object(app, 'confirm_save') as confirmation:
+            app.save_button.invoke()
+            check('missing_password_does_not_enable', not engine.config['enabled'] and confirmation.call_count == 0)
+        # Inspect the predicate only; no hook is installed on this safe-test app.
+        engine.config['keyboard_guard'] = False
+        app.safe_test = False
+        app._blocked = True
+        check('legacy_false_cannot_disable_real_guard', app.guard.should_block())
+        app.preview = True
+        check('preview_never_blocks_shortcuts', not app.guard.should_block())
+        app.preview = False
+        app._blocked = False
+        check('unblocked_never_blocks_shortcuts', not app.guard.should_block())
+        app.safe_test = True
         check('footer_controls_visible', app.notice.winfo_rooty() + app.notice.winfo_height() < root.winfo_rooty() + root.winfo_height())
         footer = app.notice.master.winfo_children()[-1]
         check('footer_buttons_not_clipped', all(w.winfo_height() >= w.winfo_reqheight() and
@@ -189,17 +215,27 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app.refresh_password()
         check('legacy_password_is_not_silently_replaced', verify_password(TEST_PASSWORD, engine.config['password']) and '旧版' in app.current_password.get())
         check('legacy_page_says_password_is_set', app.password_hint.cget('text') == '已设置口令')
+        check('legacy_digest_cannot_be_copied', app.copy_password_button.instate(['disabled']))
         app.update_password_button.invoke()
         TEST_PASSWORD = app.current_password.get()
         check('first_update_automatically_saves_64_characters', len(TEST_PASSWORD) == 64 and verify_password(TEST_PASSWORD, engine.config['password']))
-        check('current_password_display_is_readonly', str(app.password_entry.cget('state')) == 'readonly')
-        app.password_entry.insert(0, 'manual-entry')
-        check('current_password_cannot_be_manually_edited', app.current_password.get() == TEST_PASSWORD)
+        check('current_password_is_borderless_label', app.password_display.winfo_class() == 'Label' and app.password_display.cget('borderwidth') == 0)
+        check('password_page_has_no_textbox', not hasattr(app, 'password_entry'))
+        app.copy_password_button.invoke()
+        check('copy_password_matches_current_value', root.clipboard_get() == TEST_PASSWORD and app.copy_password_button.cget('text') == '已复制')
+        app.refresh_password()
         check('no_repeat_or_manual_password_fields', not hasattr(app, 'repeat_entry') and not hasattr(app, 'new_password'))
         app.book.select(1)
         root.update()
-        check('entire_64_character_line_fits', tkfont.Font(root=root, font=app.password_entry.cget('font')).measure(TEST_PASSWORD) + app.px(12) <= app.password_entry.winfo_width())
+        check('entire_64_character_line_fits', app.password_font.measure(TEST_PASSWORD) <= app.password_display.winfo_width())
         capture(root, 'security-preview.png')
+        root.geometry(f'{app.px(920)}x{app.px(690)}')
+        root.update()
+        check('password_fits_minimum_window', app.password_font.measure(TEST_PASSWORD) <= app.password_display.winfo_width())
+        check('minimum_window_footer_not_clipped', all(w.winfo_rooty() + w.winfo_height() <= root.winfo_rooty() + root.winfo_height() for w in footer.winfo_children()))
+        capture(root, 'security-minimum-preview.png')
+        root.geometry(f'{app.px(1000)}x{app.px(730)}')
+        root.update()
         app.book.select(0)
         saved_bytes = (Path(td) / 'config.json').read_bytes()
         app.autostart.set(False)
@@ -210,14 +246,35 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             save(app, cancel=True, exercise_rejections=True)
             check('rejected_confirmation_does_not_write_or_rate_limit', write.call_count == 0 and engine.state == before_state)
         save(app)
-        check('save_password_without_enabling', bool(engine.config['password']) and not engine.config['enabled'])
-        app.enabled.set(True)
-        save(app)
-        check('explicit_enable', engine.config['enabled'])
+        check('save_automatically_enables_and_normalizes_guard', engine.config['enabled'] and engine.config['keyboard_guard'])
+        check('saved_status_enabled_and_button_disabled', app.plan_status.cget('text') == '定时限制：已启用' and app.save_button.cget('text') == '已启用' and app.save_button.instate(['disabled']))
+        capture(root, 'enabled-preview.png')
+        with patch.object(app, 'confirm_save') as confirmation, patch.object(engine, 'save') as write:
+            app.save_button.invoke()
+            app.save()
+            check('unchanged_settings_do_not_confirm_or_write', confirmation.call_count == 0 and write.call_count == 0)
+        for variable, changed in ((app.start, '23:30'), (app.end, '08:00'), (app.days[0], False), (app.autostart, True)):
+            previous = variable.get()
+            variable.set(changed)
+            check('form_edit_restores_save_button', not app.save_button.instate(['disabled']) and app.save_button.cget('text') == '保存设置')
+            check('unsaved_edit_keeps_saved_enabled_status', app.plan_status.cget('text') == '定时限制：已启用')
+            variable.set(previous)
+            check('reverting_form_disables_save_button', app.save_button.instate(['disabled']))
         saved_bytes = (Path(td) / 'config.json').read_bytes()
         app.start.set('23:30')
         save(app, cancel=True)
         check('cancel_preserves_existing_saved_configuration', (Path(td) / 'config.json').read_bytes() == saved_bytes and engine.config['start'] == '23:00')
+        check('cancel_retains_edit_and_enabled_status', app.start.get() == '23:30' and not app.save_button.instate(['disabled']) and '已启用' in app.plan_status.cget('text'))
+        with patch.object(engine, 'save', side_effect=OSError('test settings write failure')):
+            save(app)
+        check('save_failure_preserves_disk_and_form', (Path(td) / 'config.json').read_bytes() == saved_bytes and app.start.get() == '23:30' and not app.save_button.instate(['disabled']))
+        app.safe_test = False
+        try:
+            with patch('app.set_autostart', side_effect=OSError('test registry write failure')):
+                save(app)
+            check('autostart_failure_rolls_back_config', (Path(td) / 'config.json').read_bytes() == saved_bytes and engine.config['start'] == '23:00' and app.start.get() == '23:30')
+        finally:
+            app.safe_test = True
         app.load_form()
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')), patch.object(app, 'shutdown') as shutdown:
             root.tk.call(root.protocol('WM_DELETE_WINDOW'))
@@ -235,11 +292,12 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             app.start.set('22:30')
             app.update_password_button.invoke()
             generated = app.current_password.get()
-            check('generated_64_characters_shown_immediately', len(generated) == 64 and app.password_entry.cget('show') == '')
+            check('generated_64_characters_shown_immediately', len(generated) == 64 and app.password_display.cget('text') == generated)
             check('replace_password_while_enabled_without_old_password', engine.config['enabled'] and verify_password(generated, engine.config['password']))
             check('old_password_no_longer_valid', not verify_password(TEST_PASSWORD, engine.config['password']))
             check('update_preserves_saved_plan_and_unsaved_form', engine.config['start'] == before_config['start'] and app.start.get() == '22:30' and {k: v for k, v in engine.config.items() if k != 'password'} == {k: v for k, v in before_config.items() if k != 'password'})
             check('update_preserves_release_and_failure_state', engine.state == before_state)
+            check('password_update_keeps_dirty_save_button', not app.save_button.instate(['disabled']))
             app.start.set('23:00')
             reopened = Engine(td, now=lambda: clock[0], monotonic=lambda: ticks[0])
             check('replacement_password_persisted', verify_password(generated, reopened.config['password']))
@@ -254,19 +312,23 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             engine.config['password']['protected'] = 'invalid-ciphertext'
             app.refresh_password()
             check('corrupt_display_record_falls_back_without_changing_password', '无法显示' in app.current_password.get() and verify_password(generated, engine.config['password']))
+            check('corrupt_record_cannot_copy_error_message', app.copy_password_button.instate(['disabled']) and app.display_password is None)
             engine.config['password']['protected'] = protected
             app.refresh_password()
             TEST_PASSWORD = generated
             save(app)
-            app.enabled.set(False)
-            save(app)
-            check('disable_schedule_after_confirmation', not engine.config['enabled'])
-            app.enabled.set(True)
+            engine.disable()
+            app.load_form()
+            check('disabled_profile_offers_save_to_reenable', not engine.config['enabled'] and not app.save_button.instate(['disabled']) and '未启用' in app.plan_status.cget('text'))
+            disabled_bytes = (Path(td) / 'config.json').read_bytes()
+            with patch.object(engine, 'save', side_effect=OSError('test enable failure')):
+                save(app)
+            check('failed_enable_remains_disabled', not engine.config['enabled'] and '未启用' in app.plan_status.cget('text') and (Path(td) / 'config.json').read_bytes() == disabled_bytes)
             save(app)
             check('reenable_schedule_after_confirmation', engine.config['enabled'])
             with patch.object(app, 'confirm_save', wraps=app.confirm_save) as confirmation:
-                save(app)
-                check('unchanged_settings_also_require_confirmation', confirmation.call_count == 1)
+                app.save()
+                check('unchanged_enabled_settings_skip_confirmation', confirmation.call_count == 0)
         app.load_form()
         app.tick(schedule=False)
         capture(root, 'main-preview.png')
@@ -311,9 +373,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('next_night_automatically_locks_again', app._blocked and bool(app.lock_windows) and engine.config['enabled'])
         entry.insert(0, TEST_PASSWORD)
         app.unlock_current_window(entry)
-        app.enabled.set(False)
-        save(app)
-        check('manual_schedule_disable_after_confirmation', not engine.config['enabled'] and not app.lock_windows)
+        engine.disable()
+        app.load_form()
+        app.tick(schedule=False)
+        check('disabled_fixture_has_no_lock', not engine.config['enabled'] and not app.lock_windows)
         clock[0] = datetime(2026, 12, 10, 22, 55)
         app.tick(schedule=False)
         check('disabled_schedule_never_warns', app.warning_window is None)
@@ -321,29 +384,84 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check_coverage(app, 'preview', monitors())
         capture(app.lock_windows[0], 'lock-preview.png')
-        check('preview_is_closeable', app.preview)
-        app.lock_windows[0].focus_force()
-        app.lock_windows[0].event_generate('<Escape>')
-        root.update()
-        check('preview_escape_cleans_all_monitors', not app.lock_windows)
+        check('preview_has_real_password_entry', app.preview and app.lock_entry.winfo_class() == 'TEntry')
+        check('preview_mark_and_password_hint_visible', {'锁屏预览', '输入 Sleepgate 退出预览'}.issubset({w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'Label'}))
+        check('preview_has_no_end_button', not any('结束预览' in w.cget('text') for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'TButton'))
+        preview_config = (Path(td) / 'config.json').read_bytes()
+        preview_state = (Path(td) / 'state.json').read_bytes()
+        with patch.object(engine, 'authenticate', side_effect=AssertionError('Preview used real authentication')), patch.object(engine, 'unlock_current_window', side_effect=AssertionError('Preview used real release')):
+            for _ in range(6):
+                app.lock_entry.insert(0, TEST_PASSWORD)
+                app.unlock_current_window(app.lock_entry)
+            check('real_password_cannot_unlock_preview', app.preview and bool(app.lock_errors[0].cget('text')))
+            for win in app.lock_windows:
+                win.focus_force()
+                root.update()
+                win.event_generate('<Escape>')
+                win.event_generate('<Alt-F4>')
+                root.tk.call(win.protocol('WM_DELETE_WINDOW'))
+                root.update()
+            check('preview_rejects_escape_alt_f4_and_close', app.preview and len(app.lock_windows) == len(monitors()))
+            deadline = time.monotonic() + 21
+            while time.monotonic() < deadline:
+                root.update()
+                time.sleep(0.02)
+            check('preview_remains_after_21_actual_seconds', app.preview and bool(app.lock_windows))
+            app.lock_entry.delete(0, 'end')
+            app.lock_entry.insert(0, '  sLeEpGaTe  ')
+            button = next(w for w in widgets(app.lock_windows[0]) if w.winfo_class() == 'TButton' and w.cget('text') == '解锁预览')
+            button.invoke()
+            root.update()
+            check('preview_correct_password_button_cleans_all_monitors', not app.lock_windows and not app.preview)
+        check('preview_preserves_config_and_failure_release_state', (Path(td) / 'config.json').read_bytes() == preview_config and (Path(td) / 'state.json').read_bytes() == preview_state)
         app.start_preview()
-        app.preview_deadline = time.monotonic() - 1
-        app.tick(schedule=False)
-        check('preview_timeout_cleans_all_monitors', not app.lock_windows)
+        app.lock_entry.focus_force()
+        root.update()
+        app.lock_entry.insert(0, 'Sleepgate')
+        app.lock_entry.event_generate('<Return>')
+        root.update()
+        check('preview_enter_unlocks', not app.lock_windows)
         synthetic = [(0, 0, 800, 600), (-1024, -120, 1024, 768)]
         with patch('app.monitors', return_value=synthetic):
             app.start_preview()
             check_coverage(app, 'simulated_negative_secondary', synthetic)
+            check('preview_only_primary_has_input', sum(w.winfo_class() == 'TEntry' for win in app.lock_windows for w in widgets(win)) == 1)
             app.lock_windows[1].focus_force()
+            root.update()
             app.lock_windows[1].event_generate('<Escape>')
             root.update()
-            check('preview_escape_from_secondary', not app.lock_windows)
+            check('secondary_escape_cannot_close_preview', len(app.lock_windows) == 2)
+            app.lock_entry.insert(0, 'Sleepgate')
+            app.unlock_current_window(app.lock_entry)
+            check('preview_primary_unlock_cleans_secondary', not app.lock_windows)
             app.start_preview()
-            deadline = app.preview_deadline
         app.tick(schedule=False)
         check_coverage(app, 'preview_monitor_change', monitors())
-        check('monitor_change_preserves_preview_deadline', app.preview_deadline == deadline)
-        app.hide_lock()
+        check('monitor_change_preserves_preview_mode_and_entry', app.preview and app.lock_entry is not None)
+        app.lock_entry.insert(0, 'Sleepgate')
+        app.unlock_current_window(app.lock_entry)
+        clock[0] = datetime(2026, 12, 12, 22, 45)
+        save(app)
+        app.start_preview()
+        clock[0] = datetime(2026, 12, 12, 23, 0)
+        app.tick(schedule=False)
+        check('real_schedule_replaces_preview', not app.preview and app._blocked and bool(app.lock_windows))
+        app.lock_entry.insert(0, 'Sleepgate')
+        app.unlock_current_window(app.lock_entry)
+        check('preview_password_cannot_unlock_real_schedule', engine.status()['blocked'] and bool(app.lock_windows))
+        app.lock_entry.insert(0, TEST_PASSWORD)
+        app.unlock_current_window(app.lock_entry)
+        check('real_password_unlocks_replacement', not app.lock_windows and engine.status()['released'])
+        # Also cover a click arriving after the boundary but before the next tick.
+        clock[0] = datetime(2026, 12, 13, 22, 45)
+        app.start_preview()
+        old_entry = app.lock_entry
+        old_entry.insert(0, 'Sleepgate')
+        clock[0] = datetime(2026, 12, 13, 23, 0)
+        app.unlock_current_window(old_entry)
+        check('preview_unlock_at_start_boundary_becomes_real_lock', not app.preview and engine.status()['blocked'] and app.lock_entry is not old_entry)
+        app.lock_entry.insert(0, TEST_PASSWORD)
+        app.unlock_current_window(app.lock_entry)
         check('no_ui_callback_error', app.last_exception is None)
         # Native Windows hooks are installed with blocking permanently FALSE.
         guard = KeyboardGuard(lambda: False)
@@ -378,8 +496,6 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         second.close()
         check('live_profile_untouched', not (Path(td).parent / 'config.json').exists())
         clock[0] = datetime(2026, 12, 12, 22, 45)
-        app.enabled.set(True)
-        save(app)
         app.run_background()
         root.update()
         check('background_removes_taskbar_window', root.state() == 'withdrawn' and app.tray is not None)
@@ -398,14 +514,15 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         root.update()
         check('tray_open_restores_window', root.state() == 'normal')
         tray_thread = app.tray.thread
-        app.enabled.set(True)
-        save(app)
         with patch.object(engine, 'disable', side_effect=OSError('test write failure')):
             app.run_background()
             check('quit_refuses_to_lose_disable_on_write_failure', app.quit() is False and not app.closing and root.state() == 'normal' and engine.config['enabled'])
         before_config = dict(engine.config)
         before_state = (Path(td) / 'state.json').read_bytes()
         clock[0] = datetime(2026, 12, 13, 23, 5)
+        root.clipboard_clear()
+        if clipboard_before is not None:
+            root.clipboard_append(clipboard_before)
         with patch.object(engine, 'authenticate', side_effect=AssertionError('Unexpected current-password verification')):
             app.events.put('quit')
             app.poll_events()
@@ -416,7 +533,13 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('next_launch_stays_disabled_even_during_scheduled_time', not reopened.config['enabled'] and not reopened.status()['blocked'])
         check('explicit_exit_preserves_emergency_state', (Path(td) / 'state.json').read_bytes() == before_state)
     finally:
+        try:
+            root.clipboard_clear()
+            if clipboard_before is not None:
+                root.clipboard_append(clipboard_before)
+        except tk.TclError:
+            pass  # The explicit-exit test already destroyed the application.
         app.shutdown()
 
-(OUTPUT / 'ui-verification.json').write_text(json.dumps({'passed': True, 'app_user_model_id': current_app_identity(), 'monitors': monitors(), 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
+(OUTPUT / 'ui-verification.json').write_text(json.dumps({'passed': True, 'version': VERSION, 'safe_test': True, 'app_user_model_id': current_app_identity(), 'monitors': monitors(), 'checks': report}, indent=2, ensure_ascii=False), encoding='utf-8')
 print(json.dumps({'passed': True, 'checks': len(report)}, ensure_ascii=False))
