@@ -1,8 +1,8 @@
 {
-  "timestamp_shanghai": "2026-12-11T23:07:08+08:00",
+  "timestamp_shanghai": "2026-12-12T09:55:18+08:00",
   "repository": "https://github.com/Layoomiety-why/sleepgate",
   "private": true,
-  "latest": "0.4.0",
+  "latest": "0.5.0",
   "releases": [
     {
       "version": "0.2.0",
