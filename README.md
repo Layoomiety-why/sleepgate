@@ -1,10 +1,10 @@
 # 早睡锁 SleepGate
 
-[私有仓库](https://github.com/Layoomiety-why/sleepgate) · [GitHub Releases](https://github.com/Layoomiety-why/sleepgate/releases) · [16 个已验证版本](docs/RELEASES.md)
+[私有仓库](https://github.com/Layoomiety-why/sleepgate) · [GitHub Releases](https://github.com/Layoomiety-why/sleepgate/releases) · [17 个已验证版本](docs/RELEASES.md)
 
 离线 Windows 早睡自律工具。应用说明见 [source/README.md](source/README.md)，许可证见 [LICENSE](LICENSE)。
 
-本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发、发布及 F 盘安装版本为 **0.6.1**，左栏显示版本号，计划锁定后仍可查看和复制应急口令，禁止更新，已完成构建、自检、针对性图形验收及正式部署。EXE 通过本仓库的 GitHub Releases 下载；发布工具只在维护时联网，应用运行仍保持离线。
+本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发、发布及 F 盘安装版本为 **0.6.2**，修改截止时间必须早于下次限制开始，成功提示三秒后消失，已完成构建、自检、针对性图形验收及正式部署。EXE 通过本仓库的 GitHub Releases 下载；发布工具只在维护时联网，应用运行仍保持离线。
 
 ## 查看和恢复历史源码
 
