@@ -2,7 +2,7 @@
 
 各版本源码与 EXE 均按对应发行清单逐文件核实。各 Release 附有 Windows ZIP 和 SHA256 文件；ZIP 内含原版 EXE、使用说明、项目及完整第三方许可证与包内 SHA256 清单。
 
-下列 13 版均已发布。0.2.0–0.3.2 的 12 版保留历史下载回验记录，其中前 11 版为历史补录；0.4.0 完成本地包校验、自检、上传后发布状态与附件名称／大小核对，按当前规则未下载发布包。0.4.0 已部署到本地正式目录。
+下列 14 版均已发布。0.2.0–0.3.2 的 12 版保留历史下载回验记录，其中前 11 版为历史补录；0.4.0 完成本地包校验、自检、上传后发布状态与附件名称／大小核对，按当前规则未下载发布包。0.5.0 亦完成本地包自检、附件核对及正式部署，未下载回验。
 
 | 版本 / Release | 源码提交 | EXE 自检 |
 | --- | --- | --- |
@@ -19,6 +19,7 @@
 | [v0.3.1](https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.3.1) | [51a94fa5ed52](https://github.com/Layoomiety-why/sleepgate/commit/51a94fa5ed52e93582ba8b4e74b366746c00eb43) | 33/33 |
 | [v0.3.2](https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.3.2) | [678294677586](https://github.com/Layoomiety-why/sleepgate/commit/6782946775860b123e1baadb157a7ad26ab48af1) | 35/35 |
 | [v0.4.0](https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.4.0) | [55c322e70ee1](https://github.com/Layoomiety-why/sleepgate/commit/55c322e70ee1bda1ad2887c37ae93aa44f36ce71) | 35/35 |
+| [v0.5.0](https://github.com/Layoomiety-why/sleepgate/releases/tag/v0.5.0) | [1897b133d288](https://github.com/Layoomiety-why/sleepgate/commit/1897b133d288f462260300c072e0d51815a61fc3) | 37/37 |
 
 EXE 与 ZIP 的完整 SHA256 及各版验证方式／时间见 [RELEASES.json](RELEASES.json)。原部署时间、源码哈希与标签提交见 [versions.json](versions.json)。
 
