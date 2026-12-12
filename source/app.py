@@ -534,7 +534,7 @@ class App:
             kwargs['wraplength'] = self.px(kwargs['wraplength'])
         return tk.Label(parent, text=text, font=(FONT, size, 'bold' if bold else 'normal'), fg=color, bg=bg, **kwargs)
 
-    def build(self):
+    def build_sidebar(self):
         self.decoration = sidebar = tk.Frame(self.root, bg=DARK, width=self.px(256))
         sidebar.pack(side='left', fill='y')
         sidebar.pack_propagate(False)
@@ -545,6 +545,33 @@ class App:
         moon.create_oval(78, 22, 82, 26, fill='#91ab8f', outline='')
         moon.scale('all', 0, 0, self.ui_scale, self.ui_scale)
 
+        self.label(sidebar, 'SleepGate', 19, '#f2eed6', DARK, bold=True).pack(anchor='w', padx=self.px(36))
+        self.sidebar_version = self.label(sidebar, f'v{VERSION}', 10, '#bed1c5', DARK)
+        self.sidebar_version.pack(side='bottom', anchor='w', padx=self.px(36), pady=self.px((12, 24)))
+
+        # Anchor the landscape to the footer so the sky can grow with the window.
+        hills = tk.Canvas(sidebar, bg=DARK, highlightthickness=0)
+        hills.pack(fill='both', expand=True)
+        def draw_landscape(event):
+            hills.delete('all')
+            h = event.height / self.ui_scale
+            for x, fraction, r in [(164, .08, 2), (63, .24, 1), (209, .32, 1),
+                                   (124, .41, 3), (34, .51, 2), (177, .56, 1)]:
+                y = fraction * h
+                hills.create_polygon(x-r, y, x, y-1.6*r, x+r, y, x, y+1.6*r, fill='#ded6a1')
+            for color, ridge in [
+                ('#31554c', (0, 110, 52, 84, 91, 95, 187, 148, 256, 112)),
+                ('#24483f', (0, 135, 68, 101, 155, 61, 215, 86, 256, 76)),
+                ('#193a33', (0, 54, 76, 39, 130, 58, 194, 92, 256, 115)),
+            ]:
+                points = [v if i % 2 == 0 else h-v for i, v in enumerate(ridge)]
+                hills.create_polygon(*points, 256, h, 0, h, fill=color)
+            hills.scale('all', 0, 0, self.ui_scale, self.ui_scale)
+
+        hills.bind('<Configure>', draw_landscape)
+
+    def build(self):
+        self.build_sidebar()
         area = tk.Frame(self.root, bg=BG)
         area.pack(side='left', fill='both', expand=True, padx=self.px(28), pady=self.px(25))
         book = self.book = ttk.Notebook(area)
@@ -619,7 +646,7 @@ class App:
         self.reminder_error.pack(anchor='w', pady=self.px((6, 14)))
         self.autostart_check = ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart)
         self.autostart_check.pack(anchor='w', pady=self.px(5))
-        self.label(schedule, '截止后至限制结束，不能修改、停用或退出，口令仍可查看。', 9, MUTED, wraplength=560).pack(anchor='w', pady=self.px(8))
+        self.label(schedule, '截止后至限制结束，不能修改、停用或退出，口令仍可查看和复制。', 9, MUTED, wraplength=560).pack(anchor='w', pady=self.px(8))
         self.settings_actions = tk.Frame(schedule, bg=PAPER)
         self.settings_actions.pack(side='bottom', fill='x', pady=self.px((18, 0)))
         self.save_button = ttk.Button(self.settings_actions, text='保存并启用', style='Paper.Primary.TButton', command=self.save)
@@ -806,14 +833,14 @@ class App:
                 except (ValueError, OSError):
                     value = '当前口令无法显示，点击“更新口令”生成新口令。'
         if locked:
-            self.password_hint.configure(text='计划已锁定 · 仅可查看口令')
+            self.password_hint.configure(text='计划已锁定 · 可查看和复制口令，不能更新')
             if self.display_password is None:
                 value = '当前口令无法显示，请使用已备份的口令。'
         self.current_password.set(value)
         if self.copy_reset is not None:
             self.root.after_cancel(self.copy_reset)
             self.copy_reset = None
-        self.copy_password_button.configure(text='复制口令', state='normal' if self.display_password and not locked else 'disabled')
+        self.copy_password_button.configure(text='复制口令', state='normal' if self.display_password else 'disabled')
         self.fit_password()
 
     def fit_password(self, event=None):
@@ -826,8 +853,6 @@ class App:
                 break
 
     def copy_password(self):
-        if self.reject_locked('password'):
-            return
         if self.display_password is None:
             return
         try:

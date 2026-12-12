@@ -274,7 +274,7 @@ class AppControllerTests(unittest.TestCase):
         self.assertEqual(Engine(self.temp.name).config['cutoff'], '15:35')
         self.assertEqual(a.home_button.cget('state'), 'disabled')
 
-    def test_noon_transition_allows_view_only(self):
+    def test_noon_transition_allows_copy_but_blocks_update(self):
         self.enable()
         a = self.app
         a.shutdown = Mock()
@@ -295,13 +295,19 @@ class AppControllerTests(unittest.TestCase):
         a.book = Mock()
         a.open_setup()
         a.book.select.assert_not_called()
-        self.assertEqual(a.copy_password_button.cget('state'), 'disabled')
+        self.assertEqual(a.copy_password_button.cget('state'), 'normal')
         before = (Path(self.temp.name) / 'config.json').read_bytes()
         a.start.set('23:30')
         a.save(); a.disable_schedule(); a.update_password(); a.copy_password()
         self.assertFalse(a.quit())
         a.shutdown.assert_not_called()
-        a.root.clipboard_append.assert_not_called()
+        a.root.clipboard_append.assert_called_once_with(secret)
+        with patch('app.unprotect_password', return_value='invalid'):
+            a.refresh_password()
+        self.assertEqual(a.copy_password_button.cget('state'), 'disabled')
+        a.copy_password()
+        a.root.clipboard_clear.assert_called_once()
+        a.root.clipboard_append.assert_called_once_with(secret)
         self.assertEqual((Path(self.temp.name) / 'config.json').read_bytes(), before)
         self.clock = datetime(2026, 12, 11, 7)
         a.refresh_password = Mock()

@@ -220,7 +220,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         app._blocked = False
         check('unblocked_never_blocks_shortcuts', not app.guard.should_block())
         app.safe_test = True
-        check('decorative_sidebar_only_has_moon', len(app.decoration.winfo_children()) == 1 and app.decoration.winfo_children()[0].winfo_class() == 'Canvas')
+        check('sidebar_shows_version', app.sidebar_version.winfo_ismapped() and app.sidebar_version.cget('text') == f'v{VERSION}')
         check('four_top_tabs', [app.book.tab(tab, 'text') for tab in app.book.tabs()] == ['首页', '设置', '应急口令', '说明与帮助'])
         check('dpi_window_scaled_together', root.winfo_width() == app.px(1000) and root.winfo_height() == app.px(730))
         positions = []
