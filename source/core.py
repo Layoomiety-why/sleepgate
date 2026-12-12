@@ -12,9 +12,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.5.0'
+VERSION = '0.6.0'
 DEFAULTS = {
-    'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
+    'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00', 'cutoff': '12:00',
     'emergency_minutes': 15, 'max_emergencies': 1,
     'autostart': True, 'keyboard_guard': True, 'password': None, 'reminder_minutes': 5,
 }
@@ -34,8 +34,17 @@ def validate(config):
     for key in ('enabled', 'autostart', 'keyboard_guard'):
         if type(config.get(key)) is not bool:
             raise ValueError('开关配置无效：' + key)
-    if minutes(config['start']) == minutes(config['end']):
+    start, end = minutes(config['start']), minutes(config['end'])
+    if start == end:
         raise ValueError('开始和结束时间不能相同。')
+    # A cutoff inside the restriction would leave no editable time each day.
+    cutoff = minutes(config.get('cutoff', DEFAULTS['cutoff']))
+    if not 0 < (cutoff - end) % 1440 <= (start - end) % 1440:
+        if 'cutoff' in config:
+            raise ValueError('修改截止时间须晚于限制结束时间，且不晚于下一次开始时间。')
+        # Old schedules covering noon need an editable interval after they end.
+        config['cutoff'] = config['start']
+    config.setdefault('cutoff', DEFAULTS['cutoff'])
     for key, minimum, maximum in [('emergency_minutes', 1, 120), ('max_emergencies', 1, 10)]:
         if type(config[key]) is not int or not minimum <= config[key] <= maximum:
             raise ValueError('应急时长应为 1—120 分钟，次数应为 1—10 次。')
@@ -147,7 +156,11 @@ class Engine:
         self.directory = Path(directory)
         self.now = now or datetime.now
         self.monotonic = monotonic or time.monotonic
-        self.config = validate({**copy.deepcopy(DEFAULTS), **read_json(self.directory / 'config.json', {})})
+        saved = read_json(self.directory / 'config.json', {})
+        config = {**copy.deepcopy(DEFAULTS), **saved}
+        if 'cutoff' not in saved:
+            config.pop('cutoff')  # Apply the legacy default in validate.
+        self.config = validate(config)
         self.state = read_json(self.directory / 'state.json', {})
         if not isinstance(self.state, dict):
             raise ValueError('应急记录文件无效，请保留文件并恢复备份。')
@@ -161,27 +174,9 @@ class Engine:
         self.config = copy.deepcopy(config)
 
     def commitment_end(self):
-        """Freeze each daily window from the preceding noon through its end.
-
-        Starts before noon belong to the previous noon's commitment. Overlapping
-        commitments (unusual daytime schedules) remain locked continuously.
-        """
-        if not self.config['enabled']:
-            return None
-        now = self.now()
-        ends = []
-        for offset in (-1, 0, 1):
-            day = now.date() + timedelta(days=offset)
-            start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes(self.config['start']))
-            end = datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes(self.config['end']))
-            if end <= start:
-                end += timedelta(days=1)
-            noon = start.replace(hour=12, minute=0, second=0, microsecond=0)
-            if start < noon:
-                noon -= timedelta(days=1)
-            if noon <= now < end:
-                ends.append(end)
-        return max(ends) if ends else None
+        """Return the end of the saved [cutoff, end) interval, including midnight."""
+        interval = window_for(dict(self.config, start=self.config['cutoff']), self.now())
+        return interval[1] if interval else None
 
     def require_editable(self):
         end = self.commitment_end()

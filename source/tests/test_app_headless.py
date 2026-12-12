@@ -47,6 +47,7 @@ class AppControllerTests(unittest.TestCase):
         a.root.grab_current.return_value = None
         a.start = tk.StringVar(self.tcl)
         a.end = tk.StringVar(self.tcl)
+        a.cutoff = tk.StringVar(self.tcl)
         a.autostart = tk.BooleanVar(self.tcl)
         a.reminder_choice = tk.StringVar(self.tcl)
         a.custom_reminder = tk.StringVar(self.tcl)
@@ -64,7 +65,7 @@ class AppControllerTests(unittest.TestCase):
         a.px = lambda value: value
         a.show_warning = Mock(side_effect=self.show_warning)
         a.load_form()
-        for variable in (a.start, a.end, a.autostart, a.reminder_choice, a.custom_reminder):
+        for variable in (a.start, a.end, a.cutoff, a.autostart, a.reminder_choice, a.custom_reminder):
             variable.trace_add('write', a.settings_edited)
 
     def show_warning(self, start):
@@ -254,7 +255,26 @@ class AppControllerTests(unittest.TestCase):
         a.update_warning()
         self.assertIsNone(a.warning_window)
 
-    def test_noon_transition_blocks_all_controller_actions(self):
+    def test_confirmation_crossing_saved_cutoff_cannot_postpone_it(self):
+        self.enable()
+        a = self.app
+        a.cutoff.set('15:35')
+        a.save()
+        self.assertEqual(self.engine.config['cutoff'], '15:35')
+        self.clock = datetime(2026, 12, 10, 15, 34)
+        a.cutoff.set('19:00')
+        def confirm(candidate):
+            self.clock += timedelta(minutes=1)
+            return True
+        a.confirm_save.side_effect = confirm
+        a.safe_test = False
+        with patch('app.set_autostart') as startup:
+            a.save()
+            startup.assert_not_called()
+        self.assertEqual(Engine(self.temp.name).config['cutoff'], '15:35')
+        self.assertEqual(a.home_button.cget('state'), 'disabled')
+
+    def test_noon_transition_allows_view_only(self):
         self.enable()
         a = self.app
         a.shutdown = Mock()
@@ -264,23 +284,32 @@ class AppControllerTests(unittest.TestCase):
         a.copy_reset = None
         a.fit_password = Mock()
         a.refresh_password = App.refresh_password.__get__(a)
-        a.display_password = 'test secret'
-        self.clock = datetime(2026, 12, 10, 12)
-        a.refresh_settings_state()
-        self.assertIsNone(a.display_password)
-        self.assertNotIn('test secret', a.current_password.get())
+        secret = 'aB3!' * 16
+        self.engine.save(dict(self.engine.config, password=dict(hash_password(secret), protected='test')))
+        self.clock = datetime(2026, 12, 10, 16)
+        with patch('app.unprotect_password', return_value=secret):
+            a.refresh_settings_state()
+        self.assertEqual(a.current_password.get(), secret)
+        self.assertEqual(a.home_button.cget('state'), 'disabled')
+        self.assertEqual(a.home_button.cget('text'), '计划已锁定')
+        a.book = Mock()
+        a.open_setup()
+        a.book.select.assert_not_called()
         self.assertEqual(a.copy_password_button.cget('state'), 'disabled')
         before = (Path(self.temp.name) / 'config.json').read_bytes()
         a.start.set('23:30')
         a.save(); a.disable_schedule(); a.update_password(); a.copy_password()
         self.assertFalse(a.quit())
         a.shutdown.assert_not_called()
+        a.root.clipboard_append.assert_not_called()
         self.assertEqual((Path(self.temp.name) / 'config.json').read_bytes(), before)
         self.clock = datetime(2026, 12, 11, 7)
         a.refresh_password = Mock()
         a.refresh_settings_state()
         self.assertEqual(a.disable_button.cget('state'), 'normal')
         a.refresh_password.assert_called_once()
+        self.assertEqual(a.home_button.cget('state'), 'normal')
+        self.assertEqual(a.home_button.cget('text'), '调整计划')
 
     def test_faq_toggle_does_not_change_settings(self):
         button, answer = View(), View()

@@ -85,6 +85,14 @@ def run_checks(base_directory=None):
             except ValueError:
                 check('locked_disable_rejected', engine.config['enabled'])
             clock[0] = datetime(2026, 12, 12, 9)
+            engine.save(dict(engine.config, cutoff='15:45'))
+            expected['cutoff'] = '15:45'
+            clock[0] = datetime(2026, 12, 12, 15, 44)
+            engine = Engine(td, now=lambda: clock[0])
+            check('custom_cutoff_reopened', engine.config['cutoff'] == '15:45' and engine.commitment_end() is None)
+            clock[0] += timedelta(minutes=1)
+            check('custom_cutoff_locks', engine.commitment_end() == datetime(2026, 12, 13, 7))
+            clock[0] = datetime(2026, 12, 13, 7)
             engine.disable()
             expected['enabled'] = False
             check('explicit_disable_preserves_saved_plan', engine.config == expected)

@@ -340,6 +340,39 @@ class PolicyTests(unittest.TestCase):
             self.engine.save(candidate)
         self.assertTrue(self.engine.status()['released'])
 
+    def test_cutoff_legacy_default_and_daytime_fallback_without_rewrite(self):
+        del self.config['cutoff']
+        for start, end, expected in [('23:00', '07:00', '12:00'), ('10:00', '13:00', '10:00')]:
+            path = self.directory / 'config.json'
+            atomic_json(path, dict(self.config, start=start, end=end))
+            original = path.read_bytes()
+            self.assertEqual(self.reopen().config['cutoff'], expected)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_cutoff_can_move_earlier_and_lock_immediately(self):
+        self.clock = datetime(2026, 12, 10, 11)
+        self.engine.save(dict(self.config, cutoff='10:30'))
+        self.assertEqual(self.reopen().commitment_end(), datetime(2026, 12, 11, 7))
+        with self.assertRaisesRegex(ValueError, '计划已锁定'):
+            self.engine.save(dict(self.config, cutoff='18:00'))
+
+    def test_cutoff_must_leave_time_to_edit(self):
+        self.clock = datetime(2026, 12, 10, 10)
+        for cutoff in ('07:00', '03:00', '23:01', '24:00', None):
+            with self.subTest(cutoff=cutoff), self.assertRaises(ValueError):
+                self.engine.save(dict(self.config, cutoff=cutoff))
+        self.assertEqual(self.reopen().config, self.config)
+
+    def test_cutoff_after_midnight(self):
+        self.clock = datetime(2026, 12, 10, 9)
+        self.engine.save(dict(self.config, start='01:30', cutoff='00:15'))
+        self.clock = datetime(2026, 12, 11, 0, 14, 59)
+        self.assertIsNone(self.engine.commitment_end())
+        self.advance(1)
+        self.assertEqual(self.reopen().commitment_end(), datetime(2026, 12, 11, 7))
+        self.clock = datetime(2026, 12, 11, 7)
+        self.assertIsNone(self.engine.commitment_end())
+
     def test_commitment_boundaries_and_restart(self):
         for stamp, locked in [('2026-12-10T11:59:59', False), ('2026-12-10T12:00:00', True), ('2026-12-11T00:00:00', True), ('2026-12-11T06:59:59', True), ('2026-12-11T07:00:00', False)]:
             self.clock = datetime.fromisoformat(stamp)
@@ -347,7 +380,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_all_mutations_rejected_and_disk_unchanged(self):
         before = (self.directory / 'config.json').read_bytes()
-        for field, value in [('enabled', False), ('start', '23:30'), ('end', '06:00'), ('autostart', False), ('password', hash_password('New-test-password!2026'))]:
+        for field, value in [('enabled', False), ('cutoff', '22:15'), ('start', '23:30'), ('end', '06:00'), ('autostart', False), ('password', hash_password('New-test-password!2026'))]:
             candidate = copy.deepcopy(self.engine.config)
             candidate[field] = value
             with self.assertRaises(ValueError):
