@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.6.1'
+VERSION = '0.6.2'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00', 'cutoff': '12:00',
     'emergency_minutes': 15, 'max_emergencies': 1,
@@ -27,7 +27,16 @@ def minutes(value):
         raise ValueError('小时应为 00—23，分钟应为 00—59。')
     return hour * 60 + minute
 
-def validate(config):
+def validate_times(start, end, cutoff):
+    # Walk forward from wake-up, including bedtimes after midnight.
+    gap = (minutes(start) - minutes(end)) % 1440
+    if gap < 2:
+        raise ValueError('结束到下次开始至少需间隔 2 分钟，才能设置修改截止时间。')
+    if not 0 < (minutes(cutoff) - minutes(end)) % 1440 < gap:
+        raise ValueError(f'修改截止时间须晚于结束时间 {end}，并早于下次开始时间 {start}。')
+
+
+def validate(config, *, legacy=False):
     config.setdefault('reminder_minutes', 5)
     if type(config['reminder_minutes']) is not int or not 1 <= config['reminder_minutes'] <= 120:
         raise ValueError('提前提醒请输入 1—120 之间的整数分钟。')
@@ -35,16 +44,16 @@ def validate(config):
         if type(config.get(key)) is not bool:
             raise ValueError('开关配置无效：' + key)
     start, end = minutes(config['start']), minutes(config['end'])
-    if start == end:
-        raise ValueError('开始和结束时间不能相同。')
-    # A cutoff inside the restriction would leave no editable time each day.
-    cutoff = minutes(config.get('cutoff', DEFAULTS['cutoff']))
-    if not 0 < (cutoff - end) % 1440 <= (start - end) % 1440:
-        if 'cutoff' in config:
-            raise ValueError('修改截止时间须晚于限制结束时间，且不晚于下一次开始时间。')
-        # Old schedules covering noon need an editable interval after they end.
-        config['cutoff'] = config['start']
-    config.setdefault('cutoff', DEFAULTS['cutoff'])
+    gap = (start - end) % 1440
+    missing = 'cutoff' not in config
+    cutoff = minutes(config.setdefault('cutoff', DEFAULTS['cutoff']))
+    if missing or (legacy and cutoff == start):
+        if not 0 < (cutoff - end) % 1440 < gap:
+            # Keep a one-minute legacy gap readable so the user can still disable it.
+            previous = (start - 1) % 1440 if gap > 1 else start
+            config['cutoff'] = f'{previous // 60:02d}:{previous % 60:02d}'
+    if not (legacy and gap == 1 and config['cutoff'] == config['start']):
+        validate_times(config['start'], config['end'], config['cutoff'])
     for key, minimum, maximum in [('emergency_minutes', 1, 120), ('max_emergencies', 1, 10)]:
         if type(config[key]) is not int or not minimum <= config[key] <= maximum:
             raise ValueError('应急时长应为 1—120 分钟，次数应为 1—10 次。')
@@ -160,14 +169,15 @@ class Engine:
         config = {**copy.deepcopy(DEFAULTS), **saved}
         if 'cutoff' not in saved:
             config.pop('cutoff')  # Apply the legacy default in validate.
-        self.config = validate(config)
+        self.config = validate(config, legacy=True)
         self.state = read_json(self.directory / 'state.json', {})
         if not isinstance(self.state, dict):
             raise ValueError('应急记录文件无效，请保留文件并恢复备份。')
         self._auth_deadline = None
 
     def save(self, config):
-        validate(config)
+        disabling = self.config['enabled'] and config == dict(self.config, enabled=False)
+        validate(config, legacy=disabling)
         if config != self.config:
             self.require_editable()
         atomic_json(self.directory / 'config.json', config)

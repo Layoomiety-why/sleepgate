@@ -15,7 +15,7 @@ import tkinter.font as tkfont
 from tkinter import ttk, messagebox
 from tktimepicker import SpinTimePickerModern, constants as time_constants
 
-from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, reminder_start, minutes
+from core import VERSION, Engine, DEFAULTS, generate_password, hash_password, verify_password, next_start, reminder_start, minutes, validate_times
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity, protect_password, unprotect_password
 
 BG = '#f2f5f3'
@@ -376,6 +376,7 @@ class App:
         self.safe_test = safe_test
         self.closing = False
         self.jobs = set()
+        self.notice_jobs = {}
         self.tray = None
         self.events = queue.Queue()
         self.reopen_event = reopen_event
@@ -630,7 +631,8 @@ class App:
                                 command=lambda v=variable, title=caption: self.pick_time(v, title))
             button.pack(anchor='w')
             self.time_buttons.append(button)
-        self.label(schedule, '每天', 10, MUTED).pack(anchor='w', pady=self.px((12, 24)))
+        self.time_hint = self.label(schedule, '每天', 10, MUTED, wraplength=560, justify='left')
+        self.time_hint.pack(anchor='w', pady=self.px((12, 24)))
         self.label(schedule, '提前提醒', 11, bold=True).pack(anchor='w', pady=self.px((0, 10)))
         reminder_row = tk.Frame(schedule, bg=PAPER)
         reminder_row.pack(fill='x')
@@ -715,10 +717,23 @@ class App:
             answer.pack(fill='x', padx=self.px(8), pady=self.px((8, 10)))
             button.configure(text='− ' + title)
 
+    def clear_notice(self, page):
+        job = self.notice_jobs.pop(page, None)
+        if job is not None:
+            self.root.after_cancel(job)
+        if self.notices[page].cget('text'):
+            self.notices[page].configure(text='')
+
     def notify(self, text, color=MUTED, page=None):
         if page is None:
             page = next(key for key, frame in self.pages.items() if str(frame) == self.book.select())
+        self.clear_notice(page)
         self.notices[page].configure(text=text, fg=color)
+        if color == GREEN:
+            def expire():
+                self.notice_jobs.pop(page, None)
+                self.notices[page].configure(text='')
+            self.notice_jobs[page] = self.root.after(3000, expire)
 
     def open_setup(self):
         if self.reject_locked():
@@ -742,6 +757,7 @@ class App:
             return True  # Incomplete custom input is a draft, not a runtime error.
 
     def settings_edited(self, *args):
+        self.clear_notice('settings')
         self.reminder_error.configure(text='')
         self.refresh_settings_state()
 
@@ -855,13 +871,14 @@ class App:
     def copy_password(self):
         if self.display_password is None:
             return
+        self.clear_notice('password')
         try:
             self.root.clipboard_clear()
             self.root.clipboard_append(self.display_password)
             if self.copy_reset is not None:
                 self.root.after_cancel(self.copy_reset)
             self.copy_password_button.configure(text='已复制')
-            self.copy_reset = self.root.after(1800, self.reset_copy_feedback)
+            self.copy_reset = self.root.after(3000, self.reset_copy_feedback)
         except tk.TclError:
             self.notify('复制失败，请重试。', color='#a34435', page='password')
 
@@ -875,6 +892,15 @@ class App:
         self.hide_warning()
         value = TimePicker(self.root, variable.get(), caption, self.ui_scale).show()
         if value is not None and not self.reject_locked('settings'):
+            self.clear_notice('settings')
+            times = [value if item is variable else item.get()
+                     for item in (self.start, self.end, self.cutoff)]
+            try:
+                validate_times(*times)
+            except ValueError as error:
+                self.time_hint.configure(text=str(error), fg='#a34435')
+                return
+            self.time_hint.configure(text='每天', fg=MUTED)
             variable.set(value)
 
     def update_password(self):
@@ -903,6 +929,8 @@ class App:
             return True
 
     def save(self):
+        self.clear_notice('settings')
+        self.time_hint.configure(text='每天', fg=MUTED)
         if self.reject_locked('settings'):
             return
         if self.engine.config['enabled'] and not self.settings_changed():
@@ -1003,6 +1031,8 @@ class App:
         for job in self.jobs:
             self.root.after_cancel(job)
         self.jobs.clear()
+        for page in list(self.notice_jobs):
+            self.clear_notice(page)
         if self.copy_reset is not None:
             self.root.after_cancel(self.copy_reset)
             self.copy_reset = None

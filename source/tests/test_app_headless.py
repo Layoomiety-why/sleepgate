@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import App
+from app import App, GREEN
 from core import Engine, hash_password, verify_password
 
 
@@ -54,6 +54,8 @@ class AppControllerTests(unittest.TestCase):
         for name in ('save_button', 'disable_button', 'home_button', 'overnight_label',
                      'custom_reminder_frame', 'reminder_error', 'plan_status', 'home_time', 'countdown_label'):
             setattr(a, name, View())
+        a.notice_jobs = {}
+        a.time_hint = View()
         a.notices = {key: View() for key in ('home', 'settings', 'password', 'help')}
         a.refresh_password = Mock()
         a.confirm_save = Mock(return_value=True)
@@ -254,6 +256,38 @@ class AppControllerTests(unittest.TestCase):
         a._blocked = True
         a.update_warning()
         self.assertIsNone(a.warning_window)
+
+    def test_picker_rejects_each_conflict_without_changing_draft(self):
+        a = self.app
+        a.ui_scale = 1
+        a.hide_warning = Mock()
+        with patch('app.TimePicker') as picker:
+            for field, value in [(a.start, '12:00'), (a.end, '12:00'),
+                                 (a.cutoff, '23:00'), (a.cutoff, '23:01')]:
+                before = a.form_settings()
+                picker.return_value.show.return_value = value
+                a.pick_time(field, 'test')
+                self.assertEqual(a.form_settings(), before)
+                self.assertIn('截止时间', a.time_hint.cget('text'))
+            picker.return_value.show.return_value = '22:59'
+            a.pick_time(a.cutoff, 'test')
+            self.assertEqual(a.cutoff.get(), '22:59')
+            self.assertEqual(a.time_hint.cget('text'), '每天')
+
+    def test_success_timer_is_per_page_and_cannot_clear_new_error(self):
+        a = self.app
+        a.root.after.side_effect = ['first', 'second']
+        a.notify('saved', GREEN, 'settings')
+        self.assertEqual(a.root.after.call_args.args[0], 3000)
+        a.notify('updated', GREEN, 'password')
+        expire = a.root.after.call_args.args[1]
+        a.notify('error', '#a34435', 'settings')
+        a.root.after_cancel.assert_called_once_with('first')
+        expire()
+        self.assertEqual(a.notices['password'].cget('text'), '')
+        self.assertEqual(a.notices['settings'].cget('text'), 'error')
+        a.start.set('22:30')
+        self.assertEqual(a.notices['settings'].cget('text'), '')
 
     def test_confirmation_crossing_saved_cutoff_cannot_postpone_it(self):
         self.enable()

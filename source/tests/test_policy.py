@@ -342,7 +342,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_cutoff_legacy_default_and_daytime_fallback_without_rewrite(self):
         del self.config['cutoff']
-        for start, end, expected in [('23:00', '07:00', '12:00'), ('10:00', '13:00', '10:00')]:
+        for start, end, expected in [('23:00', '07:00', '12:00'), ('10:00', '13:00', '09:59')]:
             path = self.directory / 'config.json'
             atomic_json(path, dict(self.config, start=start, end=end))
             original = path.read_bytes()
@@ -358,10 +358,29 @@ class PolicyTests(unittest.TestCase):
 
     def test_cutoff_must_leave_time_to_edit(self):
         self.clock = datetime(2026, 12, 10, 10)
-        for cutoff in ('07:00', '03:00', '23:01', '24:00', None):
+        for cutoff in ('07:00', '03:00', '23:00', '23:01', '24:00', None):
             with self.subTest(cutoff=cutoff), self.assertRaises(ValueError):
                 self.engine.save(dict(self.config, cutoff=cutoff))
         self.assertEqual(self.reopen().config, self.config)
+
+    def test_legacy_equal_cutoff_around_midnight(self):
+        path = self.directory / 'config.json'
+        atomic_json(path, dict(self.config, start='00:00', cutoff='00:00'))
+        original = path.read_bytes()
+        engine = self.reopen()
+        self.assertEqual(engine.config['cutoff'], '23:59')
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaises(ValueError):
+            engine.save(dict(engine.config, cutoff='00:00'))
+
+    def test_short_legacy_gap_can_be_disabled_but_not_reenabled(self):
+        atomic_json(self.directory / 'config.json', dict(self.config, start='07:01', cutoff='07:01'))
+        engine = self.reopen()
+        engine.now = lambda: datetime(2026, 12, 10, 7)
+        engine.disable()
+        self.assertFalse(engine.config['enabled'])
+        with self.assertRaises(ValueError):
+            engine.save(dict(engine.config, enabled=True))
 
     def test_cutoff_after_midnight(self):
         self.clock = datetime(2026, 12, 10, 9)
