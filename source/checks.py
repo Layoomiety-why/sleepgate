@@ -78,6 +78,13 @@ def run_checks(base_directory=None):
             check('no_plaintext_password', password not in (Path(td) / 'config.json').read_text(encoding='utf-8'))
             expected = copy.deepcopy(engine.config)
             state_bytes = (Path(td) / 'state.json').read_bytes()
+            check('commitment_survives_restart', reopened.commitment_end() is not None)
+            try:
+                engine.disable()
+                check('locked_disable_rejected', False)
+            except ValueError:
+                check('locked_disable_rejected', engine.config['enabled'])
+            clock[0] = datetime(2026, 12, 12, 9)
             engine.disable()
             expected['enabled'] = False
             check('explicit_disable_preserves_saved_plan', engine.config == expected)

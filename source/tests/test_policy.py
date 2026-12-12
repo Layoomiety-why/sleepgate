@@ -51,6 +51,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual((self.directory / 'config.json').read_bytes(), before)
 
     def test_reminder_persists_presets_and_custom_limits(self):
+        self.clock = datetime(2026, 12, 11, 9)
         for value in (1, 5, 10, 15, 30, 47, 120):
             with self.subTest(minutes=value):
                 candidate = copy.deepcopy(self.engine.config)
@@ -88,22 +89,14 @@ class PolicyTests(unittest.TestCase):
         self.config['enabled'] = False
         self.assertIsNone(reminder_start(self.config, datetime(2026, 12, 10, 23, 55)))
 
-    def test_reminder_change_preserves_release_and_retry_records(self):
+    def test_locked_change_preserves_release(self):
         self.engine.unlock_current_window(TEST_PASSWORD)
         before = (self.directory / 'state.json').read_bytes()
         candidate = copy.deepcopy(self.engine.config)
         candidate['reminder_minutes'] = 120
-        self.engine.save(candidate)
+        with self.assertRaises(ValueError):
+            self.engine.save(candidate)
         self.assertTrue(self.reopen().status()['released'])
-        self.assertEqual((self.directory / 'state.json').read_bytes(), before)
-        self.clock = datetime(2026, 12, 11, 23, 5)
-        self.engine.status()
-        for _ in range(5):
-            self.engine.authenticate('wrong')
-        before = (self.directory / 'state.json').read_bytes()
-        candidate['reminder_minutes'] = 1
-        self.engine.save(candidate)
-        self.assertGreater(self.reopen().retry_seconds(), 0)
         self.assertEqual((self.directory / 'state.json').read_bytes(), before)
 
     def test_overnight_boundaries(self):
@@ -245,17 +238,14 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(self.engine.status()['released'])
         self.assertFalse(self.engine.status()['blocked'])
 
-    def test_reenable_same_window_keeps_release(self):
+    def test_released_window_still_rejects_disable(self):
         self.engine.unlock_current_window(TEST_PASSWORD)
-        self.advance(901)
-        off = copy.deepcopy(self.engine.config)
-        off['enabled'] = False
-        self.engine.save(off)
-        self.assertFalse(self.engine.status()['protected'])
-        self.engine.save(self.config)
+        with self.assertRaises(ValueError):
+            self.engine.disable()
         self.assertTrue(self.engine.status()['released'])
 
     def test_atomic_replace_failure_preserves_original(self):
+        self.clock = datetime(2026, 12, 11, 9)
         before = (self.directory / 'config.json').read_bytes()
         candidate = copy.deepcopy(self.config)
         candidate['start'] = '22:30'
@@ -294,6 +284,7 @@ class PolicyTests(unittest.TestCase):
         self.engine.unlock_current_window(TEST_PASSWORD)
         before = copy.deepcopy(self.engine.config)
         state_bytes = (self.directory / 'state.json').read_bytes()
+        self.clock = datetime(2026, 12, 11, 9)
         self.engine.disable()
         reopened = self.reopen()
         self.assertFalse(reopened.config['enabled'])
@@ -302,9 +293,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(reopened.config, before)
         self.assertEqual((self.directory / 'state.json').read_bytes(), state_bytes)
         reopened.save(self.config)
-        self.assertTrue(reopened.status()['released'])
+        self.assertFalse(reopened.status()['blocked'])
 
     def test_disable_write_failure_keeps_saved_configuration(self):
+        self.clock = datetime(2026, 12, 11, 9)
         before = (self.directory / 'config.json').read_bytes()
         with patch('core.os.replace', side_effect=PermissionError('test locked file')):
             with self.assertRaises(PermissionError):
@@ -344,8 +336,30 @@ class PolicyTests(unittest.TestCase):
         self.engine.unlock_current_window(TEST_PASSWORD)
         candidate = copy.deepcopy(self.engine.config)
         candidate['end'] = '08:00'
-        self.engine.save(candidate)
-        self.assertTrue(self.engine.status()['blocked'])
+        with self.assertRaises(ValueError):
+            self.engine.save(candidate)
+        self.assertTrue(self.engine.status()['released'])
+
+    def test_commitment_boundaries_and_restart(self):
+        for stamp, locked in [('2026-12-10T11:59:59', False), ('2026-12-10T12:00:00', True), ('2026-12-11T00:00:00', True), ('2026-12-11T06:59:59', True), ('2026-12-11T07:00:00', False)]:
+            self.clock = datetime.fromisoformat(stamp)
+            self.assertEqual(self.reopen().commitment_end() is not None, locked)
+
+    def test_all_mutations_rejected_and_disk_unchanged(self):
+        before = (self.directory / 'config.json').read_bytes()
+        for field, value in [('enabled', False), ('start', '23:30'), ('end', '06:00'), ('autostart', False), ('password', hash_password('New-test-password!2026'))]:
+            candidate = copy.deepcopy(self.engine.config)
+            candidate[field] = value
+            with self.assertRaises(ValueError):
+                self.engine.save(candidate)
+            self.assertEqual((self.directory / 'config.json').read_bytes(), before)
+
+    def test_after_midnight_start_commits_previous_noon(self):
+        self.engine.config.update(start='01:00', end='08:00')
+        self.clock = datetime(2026, 12, 10, 12)
+        self.assertEqual(self.engine.commitment_end(), datetime(2026, 12, 11, 8))
+        self.clock = datetime(2026, 12, 11, 8)
+        self.assertIsNone(self.engine.commitment_end())
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

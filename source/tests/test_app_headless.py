@@ -38,7 +38,7 @@ class AppControllerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.clock = datetime(2026, 12, 10, 22, 40)
+        self.clock = datetime(2026, 12, 10, 9, 0)
         self.engine = Engine(self.temp.name, now=lambda: self.clock)
         self.tcl = tk.Tcl()  # useTk=False; never loads Tk or creates a native window.
         a = self.app = App.__new__(App)
@@ -208,6 +208,8 @@ class AppControllerTests(unittest.TestCase):
             self.assertFalse(dialog.call_args.kwargs['require_password'])
 
     def test_runtime_reminder_uses_saved_value_and_does_not_repeat(self):
+        self.clock = datetime(2026, 12, 10, 22, 40)
+        self.engine.commitment_end = lambda: None  # Reminder-only unit; lock policy tested separately.
         self.enable()
         a = self.app
         a.reminder_choice.set('30 分钟')
@@ -228,6 +230,8 @@ class AppControllerTests(unittest.TestCase):
         self.assertTrue(self.engine.config['enabled'])
 
     def test_warning_threshold_change_and_arrival_close_existing_popup(self):
+        self.clock = datetime(2026, 12, 10, 22, 40)
+        self.engine.commitment_end = lambda: None  # Reminder-only unit; lock policy tested separately.
         self.enable()
         a = self.app
         a.reminder_choice.set('30 分钟')
@@ -249,6 +253,34 @@ class AppControllerTests(unittest.TestCase):
         a._blocked = True
         a.update_warning()
         self.assertIsNone(a.warning_window)
+
+    def test_noon_transition_blocks_all_controller_actions(self):
+        self.enable()
+        a = self.app
+        a.shutdown = Mock()
+        a.current_password = tk.StringVar(self.tcl, value='test secret')
+        a.password_hint = View()
+        a.copy_password_button = View()
+        a.copy_reset = None
+        a.fit_password = Mock()
+        a.refresh_password = App.refresh_password.__get__(a)
+        a.display_password = 'test secret'
+        self.clock = datetime(2026, 12, 10, 12)
+        a.refresh_settings_state()
+        self.assertIsNone(a.display_password)
+        self.assertNotIn('test secret', a.current_password.get())
+        self.assertEqual(a.copy_password_button.cget('state'), 'disabled')
+        before = (Path(self.temp.name) / 'config.json').read_bytes()
+        a.start.set('23:30')
+        a.save(); a.disable_schedule(); a.update_password(); a.copy_password()
+        self.assertFalse(a.quit())
+        a.shutdown.assert_not_called()
+        self.assertEqual((Path(self.temp.name) / 'config.json').read_bytes(), before)
+        self.clock = datetime(2026, 12, 11, 7)
+        a.refresh_password = Mock()
+        a.refresh_settings_state()
+        self.assertEqual(a.disable_button.cget('state'), 'normal')
+        a.refresh_password.assert_called_once()
 
     def test_faq_toggle_does_not_change_settings(self):
         button, answer = View(), View()

@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00',
     'emergency_minutes': 15, 'max_emergencies': 1,
@@ -155,8 +155,38 @@ class Engine:
 
     def save(self, config):
         validate(config)
+        if config != self.config:
+            self.require_editable()
         atomic_json(self.directory / 'config.json', config)
         self.config = copy.deepcopy(config)
+
+    def commitment_end(self):
+        """Freeze each daily window from the preceding noon through its end.
+
+        Starts before noon belong to the previous noon's commitment. Overlapping
+        commitments (unusual daytime schedules) remain locked continuously.
+        """
+        if not self.config['enabled']:
+            return None
+        now = self.now()
+        ends = []
+        for offset in (-1, 0, 1):
+            day = now.date() + timedelta(days=offset)
+            start = datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes(self.config['start']))
+            end = datetime.combine(day, datetime.min.time()) + timedelta(minutes=minutes(self.config['end']))
+            if end <= start:
+                end += timedelta(days=1)
+            noon = start.replace(hour=12, minute=0, second=0, microsecond=0)
+            if start < noon:
+                noon -= timedelta(days=1)
+            if noon <= now < end:
+                ends.append(end)
+        return max(ends) if ends else None
+
+    def require_editable(self):
+        end = self.commitment_end()
+        if end is not None:
+            raise ValueError(f'计划已锁定，至 {end:%m月%d日 %H:%M} 才可修改、停用或退出。')
 
     def save_state(self):
         atomic_json(self.directory / 'state.json', self.state)

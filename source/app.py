@@ -616,7 +616,9 @@ class App:
         self.label(self.custom_reminder_frame, '分钟（1–120）', 9, MUTED).pack(side='left', padx=self.px((8, 0)))
         self.reminder_error = self.label(schedule, '', 9, '#a34435', wraplength=560, justify='left')
         self.reminder_error.pack(anchor='w', pady=self.px((6, 14)))
-        ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart).pack(anchor='w', pady=self.px(5))
+        self.autostart_check = ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart)
+        self.autostart_check.pack(anchor='w', pady=self.px(5))
+        self.label(schedule, '每天中午 12 点至本次限制结束，设置、口令、停用和退出均锁定。', 9, MUTED, wraplength=560).pack(anchor='w', pady=self.px(8))
         self.settings_actions = tk.Frame(schedule, bg=PAPER)
         self.settings_actions.pack(side='bottom', fill='x', pady=self.px((18, 0)))
         self.save_button = ttk.Button(self.settings_actions, text='保存并启用', style='Paper.Primary.TButton', command=self.save)
@@ -656,7 +658,7 @@ class App:
         self.label(help_body, '常见问题', 16, bold=True).pack(anchor='w', pady=self.px((0, 16)))
         self.faq_items = []
         questions = [
-            ('关闭窗口与退出', '点 X 收进托盘，计划继续执行。右键托盘选择“退出并停用定时限制”才会退出；下次打开需重新启用。'),
+            ('关闭窗口与退出', '点 X 收进托盘，计划继续执行。中午至本次限制结束，禁止停用和退出；其余时间可从托盘退出并停用。'),
             ('口令与本次放行', '启用前须备份并核对口令。锁屏输对口令后，本次整个时段放行，重启仍保留；下一次计划恢复限制。'),
             ('后台程序会停止吗？', '不会关机或结束应用。下载、计算和未保存文件继续保持运行；正式限制期间固定开启快捷键保护。'),
             ('什么时候提醒？', '提前提醒时间在“设置”页选择，支持 5、10、15、30 分钟及自定义 1–120 分钟。关闭提醒不会取消计划。'),
@@ -714,11 +716,25 @@ class App:
         self.refresh_settings_state()
 
     def refresh_settings_state(self):
+        locked = self.engine.commitment_end() is not None
         enabled = self.engine.config['enabled']
         idle = enabled and not self.settings_changed()
         self.save_button.configure(text='已保存' if idle else ('保存修改' if enabled else '保存并启用'),
                                    state='disabled' if idle else 'normal')
-        self.disable_button.configure(state='normal' if enabled else 'disabled')
+        self.disable_button.configure(state='normal' if enabled and not locked else 'disabled')
+        if locked:
+            self.save_button.configure(text='计划已锁定', state='disabled')
+        for widget in getattr(self, 'time_buttons', []):
+            widget.configure(state='disabled' if locked else 'normal')
+        for name in ('autostart_check', 'custom_reminder_entry', 'update_password_button'):
+            widget = getattr(self, name, None)
+            if widget is not None:
+                widget.configure(state='disabled' if locked else 'normal')
+        if hasattr(self, 'reminder_combo'):
+            self.reminder_combo.configure(state='disabled' if locked else 'readonly')
+        if getattr(self, '_commitment_locked', None) != locked:
+            self._commitment_locked = locked
+            self.refresh_password()
         if enabled:
             self.disable_button.pack(side='left', padx=self.px((12, 0)))
         else:
@@ -760,9 +776,22 @@ class App:
             title = '本次已放行' if state['released'] else '计划已启用'
             detail = f"{'下次恢复' if state['released'] else '下次开始'}：{day} {upcoming:%H:%M}\n还有 {duration}"
         self.plan_status.configure(text=title, fg=GREEN if c['enabled'] else MUTED)
+        end = self.engine.commitment_end()
+        if end is not None:
+            detail += f'\n计划已锁定至 {end:%m月%d日 %H:%M}'
         self.countdown_label.configure(text=detail)
 
     def refresh_password(self):
+        if self.engine.commitment_end() is not None:
+            self.display_password = None
+            self.current_password.set('锁定期间不可查看口令，请使用提前备份的口令应急。')
+            self.password_hint.configure(text='口令页面已锁定')
+            self.copy_password_button.configure(text='复制口令', state='disabled')
+            if self.copy_reset is not None:
+                self.root.after_cancel(self.copy_reset)
+                self.copy_reset = None
+            self.fit_password()
+            return
         record = self.engine.config.get('password')
         self.password_hint.configure(text='已设置口令' if record else '尚未设置口令')
         self.display_password = None
@@ -795,6 +824,8 @@ class App:
                 break
 
     def copy_password(self):
+        if self.reject_locked('password'):
+            return
         if self.display_password is None:
             return
         try:
@@ -812,12 +843,16 @@ class App:
         self.copy_password_button.configure(text='复制口令')
 
     def pick_time(self, variable, caption):
+        if self.reject_locked('settings'):
+            return
         self.hide_warning()
         value = TimePicker(self.root, variable.get(), caption, self.ui_scale).show()
         if value is not None:
             variable.set(value)
 
     def update_password(self):
+        if self.reject_locked('password'):
+            return
         try:
             value = generate_password()
             record = hash_password(value)
@@ -832,7 +867,17 @@ class App:
         except (ValueError, OSError):
             self.notify('口令更新失败，原口令仍然有效。请重试。', color='#a34435', page='password')
 
+    def reject_locked(self, page='home'):
+        try:
+            self.engine.require_editable()
+            return False
+        except ValueError as error:
+            self.notify(str(error), color=MUTED, page=page)
+            return True
+
     def save(self):
+        if self.reject_locked('settings'):
+            return
         if self.engine.config['enabled'] and not self.settings_changed():
             return
         try:
@@ -851,12 +896,14 @@ class App:
                 self.notify('已取消保存，当前设置未改变。', color=MUTED, page='settings')
                 return
             previous = copy.deepcopy(self.engine.config)
-            self.engine.save(candidate)
+            self.engine.require_editable()  # Confirmation can cross noon.
+            if not self.safe_test:
+                set_autostart(candidate['enabled'] and candidate['autostart'])
             try:
+                self.engine.save(candidate)
+            except (OSError, ValueError):
                 if not self.safe_test:
-                    set_autostart(candidate['enabled'] and candidate['autostart'])
-            except OSError:
-                self.engine.save(previous)
+                    set_autostart(previous['enabled'] and previous['autostart'])
                 raise
             self.load_form()
             self.notify('设置已保存。' + ('定时限制已启用。' if candidate['enabled'] else '当前未启用限制。'), color=GREEN, page='settings')
@@ -911,6 +958,8 @@ class App:
             self.later(150, self.poll_events)
 
     def quit(self):
+        if self.reject_locked():
+            return False
         try:
             self.engine.disable()
         except (ValueError, OSError) as e:
