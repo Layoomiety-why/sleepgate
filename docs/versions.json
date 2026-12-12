@@ -360,6 +360,27 @@
       },
       "exe_sha256": "abe5335335fe2061cca0daca360f12274405d79bd6101415760f2ffc31d7a728",
       "historical_import": false
+    },
+    {
+      "version": "0.6.1",
+      "git_commit": "f8ecea50f796e0ec5cb9ce1e2e528956e0ceb5db",
+      "source_sha256": {
+        "app.py": "1397b2f01fad46b688f86bc7951b7c144f0d4f92c015a6ce1b8940f0a644f1f9",
+        "build.ps1": "c85258ab39aaebcfb0b2b0a1893ba7d8a2ae58a177bd1e3af408b4ddce199fd4",
+        "checks.py": "dc1df7210547b6451bc5b08d0947d29623355286a536f6de57408310e31ded16",
+        "core.py": "0420b9da20e282d086bd141bcac450b28d0da193d98e0b3336409f75f391cab6",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "platform_windows.py": "e1e38080c5d3485c1eaee5d2bc240bf04797e3b30e298ac0c45fa203093c826f",
+        "README.md": "90df08f4eb923fc93967309e170bf5669a1e0b1c1fd070f7f0f713b27098bdbe",
+        "THIRD_PARTY_NOTICES.txt": "1b2c40e2ad4129290fd95a2483a9da62626e94af82d2b4f5563ce692156e559b",
+        "TKTIMEPICKER_LICENSE.txt": "95312082aedf90d5cdb15ce5a7ffd0217d31ad6c4aafa42e8297aa2ce2f4c038",
+        "tests/test_app_headless.py": "1f104a4ce25d947f8bb126d00cc0c03d20f9d936e7f5d363b077c34d93b5aa29",
+        "tests/test_policy.py": "4a4b89ff111c33441ca9205d099ff8db35115b4878fab7207311b2e352e32497",
+        "tests/ui_integration.py": "5b3d04b5ed5f46e1f675f4f6d2065a84debb7d924eda74265fc49f22e0fddc06"
+      },
+      "exe_sha256": "411f8291412d829ea153fde58827f73f1aba1fe25a6da1c19b0f953ec6071150",
+      "historical_import": false
     }
   ]
 }
