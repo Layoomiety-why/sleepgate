@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import App, GREEN
-from core import Engine, hash_password, verify_password
+from core import Engine
 
 
 class View:
@@ -56,9 +56,7 @@ class AppControllerTests(unittest.TestCase):
             setattr(a, name, View())
         a.notice_jobs = {}
         a.time_hint = View()
-        a.notices = {key: View() for key in ('home', 'settings', 'password', 'help')}
-        a.refresh_password = Mock()
-        a.confirm_save = Mock(return_value=True)
+        a.notices = {key: View() for key in ('home', 'settings', 'help')}
         a.tick = Mock()  # A successful save must not schedule windows in this suite.
         a.safe_test = True
         a.lock_windows = []
@@ -77,14 +75,14 @@ class AppControllerTests(unittest.TestCase):
 
     def enable(self):
         candidate = copy.deepcopy(self.engine.config)
-        candidate.update(enabled=True, password=hash_password('Headless-test-password!2026'))
+        candidate.update(enabled=True)
         self.engine.save(candidate)
         self.app.load_form()
 
     def test_initial_action_and_saved_home_ignore_drafts(self):
         a = self.app
         self.assertEqual(a.save_button.cget('text'), '保存并启用')
-        self.assertEqual(a.home_button.cget('text'), '设置应急口令')
+        self.assertEqual(a.home_button.cget('text'), '设置并启用')
         self.assertFalse(a.disable_button.visible)
         self.assertIn('23:00', a.home_time.cget('text'))
         a.start.set('22:50')
@@ -118,7 +116,6 @@ class AppControllerTests(unittest.TestCase):
                 a.refresh_settings_state()
                 self.assertIn('1—120', a.reminder_error.cget('text'))
                 self.assertEqual((Path(self.temp.name) / 'config.json').read_bytes(), original)
-        a.confirm_save.assert_not_called()
         a.custom_reminder.set('10')
         self.assertEqual(a.reminder_error.cget('text'), '')
 
@@ -134,14 +131,11 @@ class AppControllerTests(unittest.TestCase):
         a.start.set('06:00')
         self.assertEqual(a.overnight_label.cget('text'), '')
 
-    def test_cancel_and_write_failure_keep_saved_reminder_and_draft(self):
+    def test_write_failure_keep_saved_reminder_and_draft(self):
         self.enable()
         a = self.app
         a.reminder_choice.set('30 分钟')
         original = (Path(self.temp.name) / 'config.json').read_bytes()
-        a.confirm_save.return_value = False
-        a.save()
-        a.confirm_save.return_value = True
         with patch.object(self.engine, 'save', side_effect=OSError('test write failure')):
             a.save()
         self.assertEqual(self.engine.config['reminder_minutes'], 5)
@@ -159,26 +153,10 @@ class AppControllerTests(unittest.TestCase):
         self.assertEqual((Path(self.temp.name) / 'config.json').read_bytes(), original)
         self.assertEqual(a.reminder_choice.get(), '15 分钟')
 
-    def test_password_update_does_not_commit_other_drafts(self):
-        self.enable()
-        a = self.app
-        before = copy.deepcopy(self.engine.config)
-        a.start.set('22:45')
-        a.reminder_choice.set('30 分钟')
-        with patch('app.protect_password', return_value='isolated-test-ciphertext'):
-            a.update_password()
-        after = self.engine.config
-        self.assertEqual({k: v for k, v in before.items() if k != 'password'}, {k: v for k, v in after.items() if k != 'password'})
-        self.assertFalse(verify_password('Headless-test-password!2026', after['password']))
-        self.assertEqual(a.start.get(), '22:45')
-        self.assertEqual(a.reminder_choice.get(), '30 分钟')
-        self.assertIn('旧口令已失效', a.notices['password'].cget('text'))
-        self.assertIsNone(a.notices['settings'].cget('text'))
-
     def test_home_shows_release_and_next_day_recovery(self):
         self.enable()
         self.clock = datetime(2026, 12, 10, 23, 10)
-        self.engine.unlock_current_window('Headless-test-password!2026')
+        self.engine.unlock_current_window(self.engine.challenge())
         self.app.refresh_home(self.engine.status())
         self.assertEqual(self.app.plan_status.cget('text'), '本次已放行')
         self.assertIn('明天 23:00', self.app.countdown_label.cget('text'))
@@ -186,29 +164,18 @@ class AppControllerTests(unittest.TestCase):
         self.app.refresh_home(self.engine.status())
         self.assertIn('今天 23:00', self.app.countdown_label.cget('text'))
 
-    def test_home_navigation_uses_saved_password_and_preserves_draft(self):
+    def test_home_navigation_preserves_draft(self):
         a = self.app
         a.book = Mock()
-        a.pages = {'password': 'password-page', 'settings': 'settings-page'}
+        a.pages = {'settings': 'settings-page'}
         a.open_setup()
-        a.book.select.assert_called_with('password-page')
+        a.book.select.assert_called_with('settings-page')
         self.enable()
         a.custom_reminder.set('47')
         a.reminder_choice.set('自定义')
         a.open_setup()
         a.book.select.assert_called_with('settings-page')
         self.assertEqual(a.custom_reminder.get(), '47')
-
-    def test_enable_confirmation_still_requires_backed_up_password(self):
-        a = self.app
-        a.confirm_save = App.confirm_save.__get__(a)
-        a.ui_scale = 1
-        with patch('app.SaveConfirmation') as dialog:
-            a.confirm_save(self.engine.config)
-            self.assertTrue(dialog.call_args.kwargs['require_password'])
-            self.enable()
-            a.confirm_save(self.engine.config)
-            self.assertFalse(dialog.call_args.kwargs['require_password'])
 
     def test_runtime_reminder_uses_saved_value_and_does_not_repeat(self):
         self.clock = datetime(2026, 12, 10, 22, 40)
@@ -279,17 +246,17 @@ class AppControllerTests(unittest.TestCase):
         a.root.after.side_effect = ['first', 'second']
         a.notify('saved', GREEN, 'settings')
         self.assertEqual(a.root.after.call_args.args[0], 3000)
-        a.notify('updated', GREEN, 'password')
+        a.notify('updated', GREEN, 'help')
         expire = a.root.after.call_args.args[1]
         a.notify('error', '#a34435', 'settings')
         a.root.after_cancel.assert_called_once_with('first')
         expire()
-        self.assertEqual(a.notices['password'].cget('text'), '')
+        self.assertEqual(a.notices['help'].cget('text'), '')
         self.assertEqual(a.notices['settings'].cget('text'), 'error')
         a.start.set('22:30')
         self.assertEqual(a.notices['settings'].cget('text'), '')
 
-    def test_confirmation_crossing_saved_cutoff_cannot_postpone_it(self):
+    def test_crossing_saved_cutoff_cannot_postpone_it(self):
         self.enable()
         a = self.app
         a.cutoff.set('15:35')
@@ -297,59 +264,13 @@ class AppControllerTests(unittest.TestCase):
         self.assertEqual(self.engine.config['cutoff'], '15:35')
         self.clock = datetime(2026, 12, 10, 15, 34)
         a.cutoff.set('19:00')
-        def confirm(candidate):
-            self.clock += timedelta(minutes=1)
-            return True
-        a.confirm_save.side_effect = confirm
+        self.clock += timedelta(minutes=1)
         a.safe_test = False
         with patch('app.set_autostart') as startup:
             a.save()
             startup.assert_not_called()
         self.assertEqual(Engine(self.temp.name).config['cutoff'], '15:35')
         self.assertEqual(a.home_button.cget('state'), 'disabled')
-
-    def test_noon_transition_allows_copy_but_blocks_update(self):
-        self.enable()
-        a = self.app
-        a.shutdown = Mock()
-        a.current_password = tk.StringVar(self.tcl, value='test secret')
-        a.password_hint = View()
-        a.copy_password_button = View()
-        a.copy_reset = None
-        a.fit_password = Mock()
-        a.refresh_password = App.refresh_password.__get__(a)
-        secret = 'aB3!' * 16
-        self.engine.save(dict(self.engine.config, password=dict(hash_password(secret), protected='test')))
-        self.clock = datetime(2026, 12, 10, 16)
-        with patch('app.unprotect_password', return_value=secret):
-            a.refresh_settings_state()
-        self.assertEqual(a.current_password.get(), secret)
-        self.assertEqual(a.home_button.cget('state'), 'disabled')
-        self.assertEqual(a.home_button.cget('text'), '计划已锁定')
-        a.book = Mock()
-        a.open_setup()
-        a.book.select.assert_not_called()
-        self.assertEqual(a.copy_password_button.cget('state'), 'normal')
-        before = (Path(self.temp.name) / 'config.json').read_bytes()
-        a.start.set('23:30')
-        a.save(); a.disable_schedule(); a.update_password(); a.copy_password()
-        self.assertFalse(a.quit())
-        a.shutdown.assert_not_called()
-        a.root.clipboard_append.assert_called_once_with(secret)
-        with patch('app.unprotect_password', return_value='invalid'):
-            a.refresh_password()
-        self.assertEqual(a.copy_password_button.cget('state'), 'disabled')
-        a.copy_password()
-        a.root.clipboard_clear.assert_called_once()
-        a.root.clipboard_append.assert_called_once_with(secret)
-        self.assertEqual((Path(self.temp.name) / 'config.json').read_bytes(), before)
-        self.clock = datetime(2026, 12, 11, 7)
-        a.refresh_password = Mock()
-        a.refresh_settings_state()
-        self.assertEqual(a.disable_button.cget('state'), 'normal')
-        a.refresh_password.assert_called_once()
-        self.assertEqual(a.home_button.cget('state'), 'normal')
-        self.assertEqual(a.home_button.cget('text'), '调整计划')
 
     def test_faq_toggle_does_not_change_settings(self):
         button, answer = View(), View()

@@ -9,10 +9,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import DEFAULTS, Engine, atomic_json, generate_password, hash_password, minutes, strong_password, validate, verify_password, window_for, next_start, reminder_start
+from core import DEFAULTS, Engine, atomic_json, generate_password, minutes, validate, window_for, next_start, reminder_start
 
-TEST_PASSWORD = 'An-emergency-passphrase!2026'
-HASH = hash_password(TEST_PASSWORD)
 
 class PolicyTests(unittest.TestCase):
     def setUp(self):
@@ -23,7 +21,7 @@ class PolicyTests(unittest.TestCase):
         self.clock = datetime(2026, 12, 10, 23, 55)
         self.monotonic = 1000
         self.config = copy.deepcopy(DEFAULTS)
-        self.config.update(enabled=True, password=copy.deepcopy(HASH))
+        self.config.update(enabled=True)
         atomic_json(self.directory / 'config.json', self.config)
         self.engine = self.reopen()
 
@@ -41,7 +39,7 @@ class PolicyTests(unittest.TestCase):
         other = Engine(self.directory / 'fresh')
         self.assertFalse(other.config['enabled'])
         self.assertFalse(other.status()['blocked'])
-        self.assertIsNone(other.config['password'])
+        self.assertNotIn('password', other.config)
 
     def test_legacy_reminder_defaults_without_rewriting_config(self):
         self.config.pop('reminder_minutes')
@@ -90,7 +88,7 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(reminder_start(self.config, datetime(2026, 12, 10, 23, 55)))
 
     def test_locked_change_preserves_release(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         before = (self.directory / 'state.json').read_bytes()
         candidate = copy.deepcopy(self.engine.config)
         candidate['reminder_minutes'] = 120
@@ -136,7 +134,7 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(reopened.status()['released'])
 
     def test_restart_after_missing_a_whole_night_locks_next_night(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         self.clock = datetime(2026, 12, 13, 0, 30)
         self.assertTrue(self.reopen().status()['blocked'])
 
@@ -146,30 +144,33 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(window_for(self.config, datetime(2026, 12, 10, 23)))
 
     def test_invalid_schedule_rejected_without_mutation(self):
-        for field, value in [('start', '24:00'), ('end', '07:60'), ('start', '3:00'), ('end', '23:00'), ('emergency_minutes', 0), ('emergency_minutes', 121), ('max_emergencies', 0), ('password', None), ('enabled', 'yes')]:
+        for field, value in [('start', '24:00'), ('end', '07:60'), ('start', '3:00'), ('end', '23:00'), ('emergency_minutes', 0), ('emergency_minutes', 121), ('max_emergencies', 0), ('enabled', 'yes')]:
             candidate = copy.deepcopy(self.config)
             candidate[field] = value
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 self.engine.save(candidate)
         self.assertEqual(self.engine.config, self.config)
 
-    def test_password_is_salted_and_verifiable(self):
-        second = hash_password(TEST_PASSWORD)
-        self.assertNotEqual(second['salt'], HASH['salt'])
-        self.assertTrue(verify_password(TEST_PASSWORD, second))
-        self.assertFalse(verify_password('wrong', second))
-        self.assertNotIn(TEST_PASSWORD, json.dumps(second))
+    def test_legacy_password_ignored_and_challenge_never_saved(self):
+        legacy = dict(self.config, password={'protected': 'obsolete'})
+        atomic_json(self.directory / 'config.json', legacy)
+        engine = self.reopen()
+        self.assertNotIn('password', engine.config)
+        first = engine.challenge()
+        self.advance(600)
+        self.assertEqual(first, engine.challenge())
+        second = engine.challenge(refresh=True)
+        self.assertNotEqual(first, second)
+        with self.assertRaises(ValueError):
+            engine.unlock_current_window(first)
+        self.assertNotEqual(second, self.reopen().challenge())
+        engine.unlock_current_window(second)
+        for file in self.directory.glob('*.json'):
+            self.assertNotIn(second, str(json.loads(file.read_text(encoding='utf8'))))
 
-    def test_unicode_long_passphrase(self):
-        value = '今晚早点休息明早继续完成工作并保持充足睡眠和清醒头脑'
-        self.assertTrue(verify_password(value, hash_password(value)))
-
-    def test_weak_password_and_generated_password(self):
-        self.assertFalse(strong_password('1234567890'))
-        self.assertFalse(strong_password('a' * 16))
+    def test_generated_password(self):
         for _ in range(10):
             value = generate_password()
-            self.assertTrue(strong_password(value))
             self.assertEqual(len(value), 64)
             for group in (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation):
                 self.assertTrue(any(char in group for char in value))
@@ -183,7 +184,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_release_lasts_for_current_window_and_next_window_locks(self):
         self.assertTrue(self.engine.status()['blocked'])
-        self.assertEqual(self.engine.unlock_current_window(TEST_PASSWORD), datetime(2026, 12, 11, 7))
+        self.assertEqual(self.engine.unlock_current_window(self.engine.challenge()), datetime(2026, 12, 11, 7))
         self.assertFalse(self.engine.status()['blocked'])
         self.advance(901)
         self.assertFalse(self.engine.status()['blocked'])
@@ -192,7 +193,7 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(self.engine.status()['blocked'])
 
     def test_restart_preserves_current_window_release(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         self.advance(300)
         reopened = self.reopen()
         status = reopened.status()
@@ -203,7 +204,7 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(reopened.config['enabled'])
 
     def test_midnight_release_stays_and_next_night_resets(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         self.advance(3600)
         self.assertTrue(self.engine.status()['released'])
         self.clock = datetime(2026, 12, 11, 23, 30)
@@ -212,7 +213,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_release_ends_with_night(self):
         self.clock = datetime(2026, 12, 11, 6, 59)
-        self.assertEqual(self.engine.unlock_current_window(TEST_PASSWORD), datetime(2026, 12, 11, 7))
+        self.assertEqual(self.engine.unlock_current_window(self.engine.challenge()), datetime(2026, 12, 11, 7))
         self.advance(60)
         self.assertFalse(self.engine.status()['protected'])
 
@@ -223,23 +224,23 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(self.engine.status()['released'])
 
     def test_rate_limit_persists_after_restart(self):
-        self.engine.status()
+        self.engine.challenge()
         for _ in range(5):
             self.assertFalse(self.engine.authenticate('wrong'))
         self.assertEqual(self.engine.retry_seconds(), 30)
         reopened = self.reopen()
-        self.assertFalse(reopened.authenticate(TEST_PASSWORD))
+        self.assertFalse(reopened.authenticate(reopened.challenge(refresh=True)))
         self.advance(30)
-        self.assertTrue(reopened.authenticate(TEST_PASSWORD))
+        self.assertTrue(reopened.authenticate(reopened.challenge()))
 
     def test_release_has_no_monotonic_fifteen_minute_limit(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         self.monotonic += 86400
         self.assertTrue(self.engine.status()['released'])
         self.assertFalse(self.engine.status()['blocked'])
 
     def test_released_window_still_rejects_disable(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         with self.assertRaises(ValueError):
             self.engine.disable()
         self.assertTrue(self.engine.status()['released'])
@@ -280,8 +281,8 @@ class PolicyTests(unittest.TestCase):
         self.config.update(start='23:00', days=[3])
         self.assertEqual(next_start(self.config, datetime(2026, 12, 10, 23, 1)), datetime(2026, 12, 11, 23))
 
-    def test_disable_preserves_plan_password_and_emergency_state(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+    def test_disable_preserves_plan_and_emergency_state(self):
+        self.engine.unlock_current_window(self.engine.challenge())
         before = copy.deepcopy(self.engine.config)
         state_bytes = (self.directory / 'state.json').read_bytes()
         self.clock = datetime(2026, 12, 11, 9)
@@ -318,7 +319,7 @@ class PolicyTests(unittest.TestCase):
         self.engine.state.update(grace_until=self.clock.timestamp() - 1, used=999)
         self.engine.save_state()
         self.assertTrue(self.engine.status()['blocked'])
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         self.assertTrue(self.engine.status()['released'])
 
     def test_failed_release_write_stays_blocked(self):
@@ -328,12 +329,12 @@ class PolicyTests(unittest.TestCase):
                 raise PermissionError('test release write failure')
             atomic_json(path, data)
         with patch('core.atomic_json', side_effect=write), self.assertRaises(PermissionError):
-            self.engine.unlock_current_window(TEST_PASSWORD)
+            self.engine.unlock_current_window(self.engine.challenge())
         self.assertTrue(self.engine.status()['blocked'])
         self.assertTrue(self.reopen().status()['blocked'])
 
     def test_release_does_not_extend_to_changed_window_end(self):
-        self.engine.unlock_current_window(TEST_PASSWORD)
+        self.engine.unlock_current_window(self.engine.challenge())
         candidate = copy.deepcopy(self.engine.config)
         candidate['end'] = '08:00'
         with self.assertRaises(ValueError):
@@ -399,7 +400,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_all_mutations_rejected_and_disk_unchanged(self):
         before = (self.directory / 'config.json').read_bytes()
-        for field, value in [('enabled', False), ('cutoff', '22:15'), ('start', '23:30'), ('end', '06:00'), ('autostart', False), ('password', hash_password('New-test-password!2026'))]:
+        for field, value in [('enabled', False), ('cutoff', '22:15'), ('start', '23:30'), ('end', '06:00'), ('autostart', False)]:
             candidate = copy.deepcopy(self.engine.config)
             candidate[field] = value
             with self.assertRaises(ValueError):

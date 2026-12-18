@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
-import hmac
 import json
 import os
 import secrets
@@ -12,11 +10,11 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-VERSION = '0.6.2'
+VERSION = '0.7.0'
 DEFAULTS = {
     'version': 1, 'enabled': False, 'start': '23:00', 'end': '07:00', 'cutoff': '12:00',
     'emergency_minutes': 15, 'max_emergencies': 1,
-    'autostart': True, 'keyboard_guard': True, 'password': None, 'reminder_minutes': 5,
+    'autostart': True, 'keyboard_guard': True, 'reminder_minutes': 5,
 }
 
 def minutes(value):
@@ -57,21 +55,11 @@ def validate(config, *, legacy=False):
     for key, minimum, maximum in [('emergency_minutes', 1, 120), ('max_emergencies', 1, 10)]:
         if type(config[key]) is not int or not minimum <= config[key] <= maximum:
             raise ValueError('应急时长应为 1—120 分钟，次数应为 1—10 次。')
-    pwd = config.get('password')
-    if pwd:
-        if pwd.get('algorithm') != 'pbkdf2_sha256' or pwd.get('iterations') != 240000:
-            raise ValueError('口令记录无效。')
-        if len(bytes.fromhex(pwd['salt'])) != 24 or len(bytes.fromhex(pwd['hash'])) != 32:
-            raise ValueError('口令记录无效。')
-    if config['enabled'] and not pwd:
-        raise ValueError('启用限制前，请先设置应急口令。')
+    # Ignore legacy credentials. Loading never rewrites the user's files.
+    config.pop('password', None)
     # Weekday selection was removed: legacy profiles now run every day.
     config.pop('days', None)
     return config
-
-def strong_password(value):
-    categories = sum([any(c.isalpha() for c in value), any(c.isdigit() for c in value), any(not c.isalnum() and not c.isspace() for c in value)])
-    return (len(value) >= 16 and categories >= 2) or (len(value) >= 24 and bool(value.strip()))
 
 def generate_password():
     groups = (string.ascii_lowercase, string.ascii_uppercase, string.digits, string.punctuation)
@@ -81,22 +69,6 @@ def generate_password():
         # Sample every position independently, rejecting strings missing a group.
         if all(any(char in group for char in value) for group in groups):
             return value
-
-def hash_password(value):
-    if not strong_password(value):
-        raise ValueError('口令至少 16 位，含字母、数字、符号中的两类；或使用至少 24 位长口令。')
-    salt = secrets.token_bytes(24)
-    return {'algorithm': 'pbkdf2_sha256', 'iterations': 240000, 'salt': salt.hex(),
-            'hash': hashlib.pbkdf2_hmac('sha256', value.encode('utf-8'), salt, 240000).hex()}
-
-def verify_password(value, record):
-    if not record:
-        return False
-    try:
-        digest = hashlib.pbkdf2_hmac('sha256', value.encode('utf-8'), bytes.fromhex(record['salt']), record['iterations']).hex()
-        return hmac.compare_digest(digest, record['hash'])
-    except (KeyError, ValueError, TypeError):
-        return False
 
 def window_for(config, now):
     """Return the daily [start,end) window, including its overnight portion."""
@@ -173,6 +145,8 @@ class Engine:
         self.state = read_json(self.directory / 'state.json', {})
         if not isinstance(self.state, dict):
             raise ValueError('应急记录文件无效，请保留文件并恢复备份。')
+        self._challenge = None
+        self._challenge_window = None
         self._auth_deadline = None
 
     def save(self, config):
@@ -229,10 +203,20 @@ class Engine:
         monotonic = max(0, (self._auth_deadline or 0) - self.monotonic())
         return max(wall, monotonic)
 
+    def challenge(self, *, refresh=False):
+        status = self.status()
+        if not status['blocked']:
+            raise ValueError('当前没有需要解除的限制。')
+        window = (status['window'], status['end'])
+        if refresh or self._challenge_window != window:
+            self._challenge = generate_password()
+            self._challenge_window = window
+        return self._challenge
+
     def authenticate(self, value):
         if self.retry_seconds() > 0:
             return False
-        if verify_password(value, self.config.get('password')):
+        if self._challenge and value == self._challenge:
             self.state['failures'] = 0
             self.state['retry_after'] = 0
             self._auth_deadline = None
@@ -249,10 +233,12 @@ class Engine:
         status = self.status()
         if not status['blocked']:
             raise ValueError('当前没有需要解除的限制。')
+        self.challenge()
         if not self.authenticate(value):
             raise ValueError('口令不正确或尝试过于频繁。')
         candidate = copy.deepcopy(self.state)
         candidate.update(released_window=status['window'] + '/' + status['end'].isoformat(), grace_until=0)
         atomic_json(self.directory / 'state.json', candidate)
         self.state = candidate
+        self._challenge = self._challenge_window = None
         return status['end']
