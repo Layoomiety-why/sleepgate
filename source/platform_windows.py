@@ -118,12 +118,19 @@ class TrayIcon:
         from PIL import Image
         self.ready = threading.Event()
         self.error = None
+        self.closed = threading.Event()
         self.icon = pystray.Icon('SleepGate', Image.open(image_path), '早睡锁 SleepGate · 后台运行', menu=pystray.Menu(
             pystray.MenuItem('打开设置', lambda icon, item: events.put('open'), default=True),
             pystray.MenuItem('退出并停用定时限制', lambda icon, item: events.put('quit'))))
         def setup(icon):
-            icon.visible = True
-            self.ready.set()
+            try:
+                icon.visible = True
+                if self.closed.is_set():
+                    icon.stop()
+            except Exception as exc:
+                self.error = str(exc)
+            finally:
+                self.ready.set()
         def run():
             try:
                 self.icon.run(setup=setup)
@@ -132,11 +139,9 @@ class TrayIcon:
                 self.ready.set()
         self.thread = threading.Thread(target=run, name='SleepGate-tray', daemon=True)
         self.thread.start()
-        if not self.ready.wait(3) or self.error:
-            self.close()
-            raise RuntimeError(self.error or '系统托盘初始化超时')
 
     def close(self):
+        self.closed.set()
         self.icon.stop()
         if self.thread is not threading.current_thread():
             self.thread.join(timeout=1)

@@ -9,11 +9,12 @@ import os
 import queue
 from pathlib import Path
 import sys
+import time
 import traceback
+from functools import lru_cache
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox
-from tktimepicker import SpinTimePickerModern, constants as time_constants
 
 from core import VERSION, Engine, DEFAULTS, generate_password, next_start, reminder_start, minutes, validate_times
 from platform_windows import APP_USER_MODEL_ID, KeyboardGuard, SingleInstance, TrayIcon, desktop_layout, monitors, position_overlay, set_autostart, set_app_identity, window_app_identity
@@ -61,6 +62,7 @@ class TimePicker(tk.Toplevel):
         title.pack(anchor='w', padx=px(26), pady=(px(22), px(6)))
         tk.Label(self, text='24 小时制 · 用加减按钮、滚轮或上下键调整', font=(FONT, 9), fg=MUTED, bg=BG).pack(anchor='w', padx=px(26))
         self.preview_label = tk.Label(self, font=(FONT, 11), fg=GREEN, bg=BG)
+        from tktimepicker import SpinTimePickerModern, constants as time_constants
         self.picker = SpinTimePickerModern(self)
         self.picker.configure(bg=BG)
         self.picker.addAll(time_constants.HOURS24)
@@ -239,6 +241,7 @@ class App:
         self.jobs = set()
         self.notice_jobs = {}
         self.tray = None
+        self.hide_when_ready = False
         self.events = queue.Queue()
         self.reopen_event = reopen_event
         self.lock_windows = []
@@ -270,16 +273,19 @@ class App:
         icon_path = Path(__file__).with_name('icon.ico')
         if icon_path.exists():
             root.iconbitmap(default=str(icon_path))
+            root.iconbitmap(str(icon_path))
         root.protocol('WM_DELETE_WINDOW', self.run_background)
         root.report_callback_exception = self.callback_error
         self.configure_styles()
         self.build()
         self.load_form()
+        self.pages['home'].bind('<Map>', lambda event: self.refresh_home(self.home_state))
+        self.pages['settings'].bind('<Map>', lambda event: self.refresh_settings_state())
         self.taskbar_identity = window_app_identity(root, APP_USER_MODEL_ID)
         if background:
             self.later(100, self.run_background)
         self.later(300, self.tick)
-        self.later(150, self.poll_events)
+        self.later(65, self.poll_events)
 
     def later(self, delay, callback):
         def run():
@@ -303,25 +309,32 @@ class App:
         # Image elements keep a flat, rounded shape in every interaction state.
         # Draw above display resolution so checks and corners stay smooth at DPI scale.
         self.style_images = []
-        def asset(size, draw):
-            factor = 4
+        def asset(size, draw, background=None, factor=4):
             canvas = Image.new('RGBA', tuple(self.px(v) * factor for v in size))
             draw(ImageDraw.Draw(canvas), lambda v: self.px(v) * factor)
             canvas = canvas.resize(tuple(self.px(v) for v in size), Image.Resampling.LANCZOS)
+            if background:
+                opaque = Image.new('RGB', canvas.size, background)
+                opaque.paste(canvas, mask=canvas.getchannel('A'))
+                canvas = opaque
             photo = ImageTk.PhotoImage(canvas, master=self.root)
             self.style_images.append(photo)
             return photo
 
-        def rounded(fill, outline=None):
-            return asset((28, 28), lambda d, p: d.rounded_rectangle(
-                (p(1), p(1), p(27), p(27)), radius=p(7), fill=fill,
-                outline=outline, width=p(1)))
+        # ttk tiles the image center. A tiny translucent tile costs hundreds
+        # of Windows drawing calls even on a single row of controls.
+        @lru_cache(None)
+        def rounded(fill, outline=None, background=None):
+            return asset((160, 56), lambda d, p: d.rounded_rectangle(
+                (p(1), p(1), p(159), p(55)), radius=p(7), fill=fill,
+                outline=outline, width=p(1)), background, factor=2)
 
+        tile = dict(width=self.px(28), height=self.px(28), border=self.px(8), sticky='nswe')
         style.configure('.', font=(FONT, 10), background=BG, foreground=INK)
         style.configure('TNotebook', background=BG, borderwidth=0, tabmargins=self.px((0, 0, 0, 12)))
-        tab_idle, tab_selected, tab_hover = rounded(BG), rounded('#deebe3'), rounded('#ecf1ee')
+        tab_idle, tab_selected, tab_hover = rounded(BG, background=BG), rounded('#deebe3', background=BG), rounded('#ecf1ee', background=BG)
         style.element_create('SleepGate.tab', 'image', tab_idle,
-                             ('selected', tab_selected), ('active', tab_hover), border=self.px(8), padding=0, sticky='nsew')
+                             ('selected', tab_selected), ('active', tab_hover), padding=0, **tile)
         style.layout('TNotebook.Tab', [('SleepGate.tab', {'sticky': 'nsew', 'children': [
             ('Notebook.padding', {'sticky': 'nsew', 'children': [('Notebook.label', {'sticky': 'nsew'})]})]})])
         style.configure('TNotebook.Tab', padding=self.px((21, 9)), foreground=MUTED, relief='flat', shiftrelief=0)
@@ -332,10 +345,20 @@ class App:
         style.configure('TFrame', background=BG)
         style.configure('Paper.TFrame', background=PAPER)
         for name, color in [('Hero', '#ebf3ee'), ('Choice', BG), ('Badge', '#e6f1eb'), ('Page', PAPER)]:
-            style.element_create(name, 'image', rounded(color), border=self.px(8), sticky='nswe')
-            style.layout(name + '.TFrame', [(name, {'sticky': 'nswe', 'children': [
-                ('Frame.padding', {'sticky': 'nswe'})]})])
-            style.configure(name + '.TFrame', background=BG if name == 'Page' else PAPER)
+            # Fill once with a solid color. Only the four corners need images.
+            outside = BG if name == 'Page' else PAPER
+            corners = []
+            for anchor in ('nw', 'ne', 'sw', 'se'):
+                element = name + '.' + anchor
+                def corner(draw, p):
+                    draw.rectangle((0, 0, p(8), p(8)), fill=outside)
+                    x = 0 if 'w' in anchor else -p(8)
+                    y = 0 if 'n' in anchor else -p(8)
+                    draw.ellipse((x, y, x+p(16)-1, y+p(16)-1), fill=color)
+                style.element_create(element, 'image', asset((8, 8), corner), sticky=anchor)
+                corners.append((element, {'sticky': anchor}))
+            style.layout(name + '.TFrame', corners + [('Frame.padding', {'sticky': 'nswe'})])
+            style.configure(name + '.TFrame', background=color)
 
         def switch(on, disabled=False):
             def draw(d, p):
@@ -354,9 +377,9 @@ class App:
         style.configure('TCheckbutton', background=PAPER, font=(FONT, 11))
         style.map('TCheckbutton', background=[('active', PAPER)], foreground=[('disabled', MUTED)])
 
-        style.element_create('SleepGate.segment', 'image', rounded(BG),
-                             ('disabled', 'selected', rounded('#91a49b')), ('selected', rounded(GREEN)),
-                             ('!disabled', 'active', rounded('#dce9e0')), border=self.px(8), sticky='nswe')
+        style.element_create('SleepGate.segment', 'image', rounded(BG, background=BG),
+                             ('disabled', 'selected', rounded('#91a49b', background=BG)), ('selected', rounded(GREEN, background=BG)),
+                             ('!disabled', 'active', rounded('#dce9e0', background=BG)), **tile)
         style.layout('Segment.TRadiobutton', [('SleepGate.segment', {'sticky': 'nswe', 'children': [
             ('Radiobutton.focus', {'sticky': 'nswe', 'children': [('Radiobutton.label', {'sticky': 'nswe'})]})]})])
         style.configure('Segment.TRadiobutton', background=BG, foreground=INK, anchor='center')
@@ -373,12 +396,15 @@ class App:
         for name, normal, hover, pressed, foreground in (
                 ('Primary', GREEN, '#3c7963', '#285743', 'white'),
                 ('Secondary', PALE, '#dce9e0', '#cdded3', INK)):
-            element = 'SleepGate.' + name
-            style.element_create(element, 'image', rounded(normal),
-                                 ('disabled', rounded('#e0e5e2')), ('pressed', rounded(pressed)), ('active', rounded(hover)),
-                                 ('focus', rounded(normal, '#78a28e')), border=self.px(8), padding=0, sticky='nsew')
-            style.layout(name + '.TButton', [(element, {'sticky': 'nsew', 'children': [
-                ('Button.padding', {'sticky': 'nsew', 'children': [('Button.label', {'sticky': 'nsew'})]})]})])
+            for prefix, background in (('', None), ('Paper.', PAPER)):
+                element = 'SleepGate.' + prefix + name
+                style.element_create(element, 'image', rounded(normal, background=background),
+                                     ('disabled', rounded('#e0e5e2', background=background)),
+                                     ('pressed', rounded(pressed, background=background)),
+                                     ('active', rounded(hover, background=background)),
+                                     ('focus', rounded(normal, '#78a28e', background)), padding=0, **tile)
+                style.layout(prefix + name + '.TButton', [(element, {'sticky': 'nsew', 'children': [
+                    ('Button.padding', {'sticky': 'nsew', 'children': [('Button.label', {'sticky': 'nsew'})]})]})])
             style.configure(name + '.TButton', foreground=foreground, padding=self.px((16, 11)),
                             font=(FONT, 10, 'bold' if name == 'Primary' else 'normal'), anchor='center',
                             relief='flat', shiftrelief=0)
@@ -401,10 +427,10 @@ class App:
         self.arrows = [asset((16, 16), lambda d, p: d.line(
             (p(3), p(y), p(8), p(16-y), p(13), p(y)), '#607c70', p(1))) for y in (6, 10)]
         style.configure('Lock.Secondary.TButton', font=(FONT, 13, 'bold'), padding=self.px((32, 11)))
-        style.configure('Time.Secondary.TButton', background=PAPER, font=('Segoe UI', 18, 'bold'), padding=self.px((10, 10)))
-        style.map('Time.Secondary.TButton', background=[('disabled', PAPER), ('!disabled', PAPER)])
+        style.configure('Time.Paper.Secondary.TButton', background=PAPER, font=('Segoe UI', 18, 'bold'), padding=self.px((10, 10)))
+        style.map('Time.Paper.Secondary.TButton', background=[('disabled', PAPER), ('!disabled', PAPER)])
         style.element_create('SleepGate.TimeCard', 'image', rounded(PALE), ('focus', rounded(PALE, GREEN)),
-                             border=self.px(8), padding=0, sticky='nsew')
+                             padding=0, **tile)
         style.layout('TimeCard.TFrame', [('SleepGate.TimeCard', {'sticky': 'nsew'})])
         style.configure('TimeCard.TFrame', background=BG)
         style.configure('TimeControl.Secondary.TButton', font=(FONT, 13), padding=self.px((8, 5)))
@@ -555,7 +581,7 @@ class App:
                 self.overnight_label = self.label(heading, '', 10, MUTED, padx=0)
                 self.overnight_label.pack(side='left')
             self.label(heading, caption, color=MUTED, padx=0).pack(side='left')
-            button = ttk.Button(col, textvariable=variable, width=0, style='Time.Secondary.TButton', cursor='hand2',
+            button = ttk.Button(col, textvariable=variable, width=0, style='Time.Paper.Secondary.TButton', cursor='hand2',
                                 command=lambda v=variable, title=caption: self.pick_time(v, title))
             button.pack(fill='x')
             self.time_buttons.append(button)
@@ -600,8 +626,15 @@ class App:
         body = tk.Frame(canvas, bg=PAPER)
         window = canvas.create_window(0, 0, anchor='nw', window=body)
 
+        last_layout = None
+
         def layout(event):
+            nonlocal last_layout
             width = canvas.winfo_width()
+            geometry = width, canvas.winfo_height(), body.winfo_reqheight()
+            if geometry == last_layout:
+                return
+            last_layout = geometry
             height = max(canvas.winfo_height(), body.winfo_reqheight())
             canvas.itemconfigure(window, width=width)
             canvas.configure(scrollregion=(0, 0, width, height))
@@ -723,6 +756,8 @@ class App:
             return True  # Incomplete custom input is a draft, not a runtime error.
 
     def settings_edited(self, *args):
+        if getattr(self, '_loading_form', False):
+            return
         self.clear_notice('settings')
         self.reminder_error.configure(text='')
         self.update_summary()
@@ -732,6 +767,9 @@ class App:
         locked = self.engine.commitment_end() is not None
         enabled = self.engine.config['enabled']
         idle = enabled and not self.settings_changed()
+        key = (locked, enabled, idle, self.end.get() < self.start.get(), self.reminder_choice.get() == '自定义')
+        if key == getattr(self, '_settings_key', None):
+            return
         self.save_button.configure(text='已保存' if idle else ('保存修改' if enabled else '保存并启用'),
                                    state='disabled' if idle else 'normal')
         self.disable_button.configure(state='normal' if enabled and not locked else 'disabled')
@@ -756,15 +794,22 @@ class App:
             self.custom_reminder_frame.pack(side='left')
         else:
             self.custom_reminder_frame.pack_forget()
+        self._settings_key = key
 
     def load_form(self):
         c = self.engine.config
-        self.start.set(c['start'])
-        self.end.set(c['end'])
-        self.cutoff.set(c['cutoff'])
-        self.autostart.set(c['autostart'])
-        self.custom_reminder.set(str(c['reminder_minutes']))
-        self.reminder_choice.set(f"{c['reminder_minutes']} 分钟" if c['reminder_minutes'] in (5, 10, 15, 30) else '自定义')
+        self._loading_form = True
+        try:
+            self.start.set(c['start'])
+            self.end.set(c['end'])
+            self.cutoff.set(c['cutoff'])
+            self.autostart.set(c['autostart'])
+            self.custom_reminder.set(str(c['reminder_minutes']))
+            self.reminder_choice.set(f"{c['reminder_minutes']} 分钟" if c['reminder_minutes'] in (5, 10, 15, 30) else '自定义')
+        finally:
+            self._loading_form = False
+        self.clear_notice('settings')
+        self.reminder_error.configure(text='')
         self.refresh_settings_state()
         self.update_summary()
         self.refresh_home(getattr(self, 'home_state', {'blocked': False, 'released': False, 'end': None}))
@@ -786,16 +831,25 @@ class App:
         duration = self.duration_text((minutes(end) - minutes(start)) % 1440)
         self.daily_duration.configure(text=f'每天锁屏 {duration}')
 
+    def update_home_label(self, widget, **values):
+        if not hasattr(self, '_home_labels'):
+            self._home_labels = {}
+        previous = self._home_labels.get(widget, {})
+        changes = {k: v for k, v in values.items() if previous.get(k) != v}
+        if changes:
+            widget.configure(**changes)
+            self._home_labels[widget] = values
+
     def refresh_home(self, state):
         self.home_state = state
         c = self.engine.config
         suffix = '次日 ' if c['end'] < c['start'] else ''
-        self.home_time.configure(text=f"{c['start']}　—　{suffix}{c['end']}")
+        self.update_home_label(self.home_time, text=f"{c['start']}　—　{suffix}{c['end']}")
         reminder = minutes(c['start']) - c['reminder_minutes']
         h, m = divmod(reminder % 1440, 60)
-        self.home_reminder.configure(text=('前一天 ' if reminder < 0 else '') + f'{h:02d}:{m:02d}')
+        self.update_home_label(self.home_reminder, text=('前一天 ' if reminder < 0 else '') + f'{h:02d}:{m:02d}')
         end = self.engine.commitment_end()
-        self.home_cutoff.configure(text=f'已锁定至 {end:%m月%d日 %H:%M}' if end else f"每天 {c['cutoff']}")
+        self.update_home_label(self.home_cutoff, text=f'已锁定至 {end:%m月%d日 %H:%M}' if end else f"每天 {c['cutoff']}")
         if not c['enabled']:
             title, caption = '尚未启用', '每天计划锁屏'
             value = self.duration_text((minutes(c['end']) - minutes(c['start'])) % 1440)
@@ -813,10 +867,10 @@ class App:
                 caption = '距离下次锁屏还有'
                 action = '恢复锁屏' if state['released'] else '开始'
             detail = f'{day} {target:%H:%M} {action}'
-        self.plan_status.configure(text=title, fg=GREEN if c['enabled'] else MUTED)
-        self.countdown_title.configure(text=caption)
-        self.countdown_value.configure(text=value, font=(FONT, 26 if len(value) > 8 else 30, 'bold'))
-        self.countdown_label.configure(text=detail)
+        self.update_home_label(self.plan_status, text=title, fg=GREEN if c['enabled'] else MUTED)
+        self.update_home_label(self.countdown_title, text=caption)
+        self.update_home_label(self.countdown_value, text=value, font=(FONT, 26 if len(value) > 8 else 30, 'bold'))
+        self.update_home_label(self.countdown_label, text=detail)
 
     def pick_time(self, variable, caption):
         if self.reject_locked('settings'):
@@ -891,15 +945,37 @@ class App:
             self.notify('停用失败，原启用状态保留：' + str(error), color='#a34435', page='home')
 
     def run_background(self):
+        self.hide_when_ready = True
+        if self.tray is not None:
+            if self.tray.ready.is_set() and not self.tray.error:
+                self.root.withdraw()
+            return
         try:
-            if self.tray is None:
-                self.tray = TrayIcon(Path(__file__).with_name('icon.ico'), self.events)
+            self.tray = TrayIcon(Path(__file__).with_name('icon.ico'), self.events)
+        except Exception as error:
+            self.tray_failed(str(error))
+            return
+        self.check_tray(time.monotonic() + 3)
+
+    def check_tray(self, deadline):
+        # Keep policy checks and painting live while Windows creates the icon.
+        if not self.tray.ready.is_set() and time.monotonic() < deadline:
+            self.later(25, lambda: self.check_tray(deadline))
+        elif self.tray.error or not self.tray.ready.is_set():
+            self.tray_failed(self.tray.error or '系统托盘初始化超时')
+        elif self.hide_when_ready:
             self.root.withdraw()
-        except Exception as e:
-            self.restore()
-            self.notify('无法进入后台，窗口仍保持打开：' + str(e), color='#a34435')
+
+    def tray_failed(self, message):
+        if self.tray is not None:
+            self.tray.close()
+            self.tray = None
+        self.restore()
+        self.notify('无法进入后台，窗口仍保持打开：' + message, color='#a34435')
 
     def restore(self):
+        self.hide_when_ready = False
+        self.refresh_settings_state()
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
@@ -916,7 +992,7 @@ class App:
             elif event == 'quit':
                 self.quit()
         if not self.closing:
-            self.later(150, self.poll_events)
+            self.later(65, self.poll_events)
 
     def quit(self):
         if self.reject_locked():
@@ -1115,6 +1191,7 @@ class App:
             return
         self._blocked = False
         self.hide_lock()
+        self.hide_when_ready = False
         self.root.deiconify()
         self.notify('本次时段已放行，下次计划自动恢复。', color=GREEN, page='home')
 
@@ -1141,11 +1218,15 @@ class App:
         try:
             state = self.engine.status()
             self._blocked = state['blocked']
-            self.refresh_settings_state()
+            visible = self.root.winfo_viewable()
+            if visible:
+                self.refresh_settings_state()
             if self.preview and state['blocked']:
                 self.hide_lock()
             self.update_warning()
-            self.refresh_home(state)
+            self.home_state = state
+            if visible and self.pages['home'].winfo_viewable():
+                self.refresh_home(state)
             if self.lock_windows and monitors() != self.lock_screens:
                 preview = self.preview
                 old = self.lock_entry
@@ -1171,7 +1252,7 @@ class App:
             self.last_exception = None
         except Exception as e:
             self.last_exception = str(e)
-            self.plan_status.configure(text='运行异常', fg='#a34435')
+            self.update_home_label(self.plan_status, text='运行异常', fg='#a34435')
             self.notify('运行异常，请检查数据文件：' + str(e), color='#a34435', page='home')
             self.log_exception()
         finally:
@@ -1220,7 +1301,8 @@ def main():
             return 0
         engine = Engine(args.data_dir)
         app = App(root, engine, background=args.background, reopen_event=singleton)
-        root.deiconify()
+        if not args.background or args.preview:
+            root.deiconify()
         if args.preview:
             app.later(150, app.start_preview)
         root.mainloop()

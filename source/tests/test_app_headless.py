@@ -296,6 +296,59 @@ class AppControllerTests(unittest.TestCase):
         a.refresh_home(a.home_state)
         self.assertEqual(a.countdown_value.cget('text'), '2 秒')
 
+    def test_unchanged_refresh_skips_widget_writes(self):
+        a = self.app
+        with patch.object(a.save_button, 'configure') as save, patch.object(a.countdown_value, 'configure') as countdown:
+            a.refresh_settings_state()
+            a.refresh_home(self.engine.status())
+            save.assert_not_called()
+            countdown.assert_not_called()
+
+    def test_hidden_tick_keeps_policy_and_skips_paint(self):
+        a = self.app
+        self.enable()
+        self.clock = datetime(2026, 12, 10, 23, 10)
+        a.preview = False
+        a.guard_error = None
+        a.root.winfo_viewable.return_value = False
+        a.show_lock = Mock()
+        a.refresh_settings_state = Mock()
+        a.refresh_home = Mock()
+        App.tick(a, schedule=False)
+        self.assertIsNone(a.last_exception)
+        a.show_lock.assert_called_once()
+        a.refresh_settings_state.assert_not_called()
+        a.refresh_home.assert_not_called()
+
+    def test_tray_pending_does_not_block_or_hide_reopened_window(self):
+        a = self.app
+        a.tray = None
+        a.events = Mock()
+        a.later = Mock()
+        with patch('app.TrayIcon') as tray:
+            tray.return_value.ready.is_set.return_value = False
+            tray.return_value.error = None
+            a.run_background()
+            a.run_background()
+            tray.assert_called_once()
+            a.later.assert_called_once()
+            a.restore()
+            a.tray.ready.is_set.return_value = True
+            a.later.call_args.args[1]()
+            a.root.withdraw.assert_not_called()
+            a.run_background()
+            a.root.withdraw.assert_called_once()
+
+    def test_tray_timeout_keeps_window_available(self):
+        a = self.app
+        a.tray = Mock(error=None)
+        a.tray.ready.is_set.return_value = False
+        a.notify = Mock()
+        a.check_tray(0)
+        self.assertIsNone(a.tray)
+        a.root.deiconify.assert_called_once()
+        a.notify.assert_called_once()
+
     def test_faq_toggle_does_not_change_settings(self):
         button, answer = View(), View()
         answer.winfo_manager = lambda: 'pack' if answer.visible else ''

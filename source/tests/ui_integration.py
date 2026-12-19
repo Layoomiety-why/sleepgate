@@ -213,7 +213,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             root.update()
             check('tray_failure_keeps_window_visible', root.state() == 'normal' and shutdown.call_count == 0 and '无法进入后台' in app.notices['settings'].cget('text'))
         root.tk.call(root.protocol('WM_DELETE_WINDOW'))
-        root.update()
+        deadline = time.monotonic() + 4
+        while root.state() != 'withdrawn' and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.01)
         check('window_x_hides_to_visible_tray', root.state() == 'withdrawn' and app.tray is not None and app.tray.icon.visible and not app.closing)
         app.restore()
         app.book.select(app.pages['settings'])
