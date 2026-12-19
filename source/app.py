@@ -564,7 +564,7 @@ class App:
         tk.Label(body, text='SleepGate', font=('Segoe UI', 24, 'bold'), bg=PAPER, fg=INK).pack()
         self.label(body, '到了时间，就好好休息。', 10, MUTED).pack(pady=px((1, 19)))
         self.preview_button = ttk.Button(body, text='预览锁屏', image=self.preview_icon, compound='left',
-                                         style='About.Paper.Primary.TButton', width=4, command=self.start_preview)
+                                         style='About.Paper.Primary.TButton', width=0, command=self.start_preview)
         self.preview_button.pack(pady=px((0, 31)))
         self.label(body, '使用须知', 13, bold=True).pack(anchor='w', pady=px((0, 8)))
 

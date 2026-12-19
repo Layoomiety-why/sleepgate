@@ -166,6 +166,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
             positions.append((page.winfo_x(), page.winfo_y(), page.winfo_width(), page.winfo_height()))
             capture(root, name + '-preview.png')
         check('tabs_keep_same_page_bounds', all(position == positions[0] for position in positions))
+        button = app.preview_button
+        text_width = root.tk.call('font', 'measure', ('Microsoft YaHei UI', 10), '预览锁屏')
+        check('preview_label_fits', button.cget('text') == '预览锁屏' and
+              button.winfo_width() >= app.preview_icon.width() + int(text_width) + app.px(52))
         check('faq_initially_collapsed', all(not answer.winfo_manager() for button, answer in app.faq_items))
         button, answer = app.faq_items[0]
         button.invoke()
