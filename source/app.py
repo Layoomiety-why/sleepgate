@@ -379,6 +379,18 @@ class App:
             for name in ('Primary', 'Secondary'):
                 style.configure(f'{prefix}.{name}.TButton', background=background)
                 style.map(f'{prefix}.{name}.TButton', background=[('disabled', background), ('!disabled', background)])
+        style.configure('About.Paper.Primary.TButton', padding=self.px((26, 11)), font=(FONT, 10))
+
+        def monitor_icon(d, p):
+            d.rounded_rectangle((p(1), p(2), p(17), p(13)), radius=p(2), outline='white', width=p(1))
+            d.line((p(9), p(13), p(9), p(16)), fill='white', width=p(1))
+            d.line((p(6), p(16), p(12), p(16)), fill='white', width=p(1))
+            d.polygon([(p(8), p(5)), (p(12), p(8)), (p(8), p(10))], fill='white')
+        self.preview_icon = asset((26, 18), monitor_icon)
+        self.folder_icon = asset((23, 17), lambda d, p: d.line(
+            [p(n) for n in (2, 5, 2, 3, 7, 3, 9, 5, 15, 5, 15, 14, 2, 14, 2, 5, 9, 5)], GREEN, p(1)))
+        self.arrows = [asset((16, 16), lambda d, p: d.line(
+            (p(3), p(y), p(8), p(16-y), p(13), p(y)), '#607c70', p(1))) for y in (6, 10)]
         style.configure('Lock.Secondary.TButton', font=(FONT, 13, 'bold'), padding=self.px((32, 11)))
         style.configure('Time.Secondary.TButton', background=PAPER, font=(FONT, 20), padding=self.px((14, 10)))
         style.map('Time.Secondary.TButton', background=[('disabled', PAPER), ('!disabled', PAPER)])
@@ -438,10 +450,12 @@ class App:
         book.pack(fill='both', expand=True)
         self.pages = {}
         self.notices = {}
-        for key, title in [('home', '首页'), ('settings', '设置'), ('help', '说明与帮助')]:
-            page = ttk.Frame(book, style='Paper.TFrame', padding=self.px(22))
+        for key, title in [('home', '首页'), ('settings', '设置'), ('help', '关于')]:
+            page = ttk.Frame(book, style='Paper.TFrame', padding=self.px((40, 0) if key == 'help' else 22))
             book.add(page, text=title)
             self.pages[key] = page
+            if key == 'help':
+                continue
             notice = self.label(page, '', 9, MUTED, wraplength=580, justify='left')
             notice.pack(side='bottom', fill='x', pady=self.px((12, 0)))
             self.notices[key] = notice
@@ -510,51 +524,104 @@ class App:
         self.save_button = ttk.Button(self.settings_actions, text='保存并启用', style='Paper.Primary.TButton', command=self.save)
         self.save_button.pack(side='left')
 
-        # Only help can grow substantially when questions are expanded.
-        self.preview_button = ttk.Button(about, text='预览锁屏', style='Paper.Secondary.TButton', command=self.start_preview)
-        self.preview_button.pack(side='bottom', anchor='w', pady=self.px((14, 0)))
-        help_area = tk.Frame(about, bg=PAPER)
-        help_area.pack(fill='both', expand=True)
-        self.help_canvas = canvas = tk.Canvas(help_area, bg=PAPER, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(help_area, orient='vertical', command=canvas.yview)
-        scrollbar.pack(side='right', fill='y')
-        canvas.pack(side='left', fill='both', expand=True)
-        canvas.configure(yscrollcommand=scrollbar.set)
-        help_body = tk.Frame(canvas, bg=PAPER)
-        window = canvas.create_window(0, 0, window=help_body, anchor='nw')
-        help_body.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
-        canvas.bind('<Configure>', lambda e: canvas.itemconfigure(window, width=e.width))
-        self.label(help_body, '常见问题', 16, bold=True).pack(anchor='w', pady=self.px((0, 16)))
-        self.faq_items = []
-        questions = [
-            ('关闭窗口与退出', '点 X 收进托盘，计划继续执行。从修改截止时间到本次限制结束，禁止停用和退出；其余时间可从托盘退出并停用。'),
-            ('口令与本次放行', '锁屏时逐字输入上方随机口令，换一组会清空输入。锁屏输对口令后，本次整个时段放行，重启仍保留；下一次计划恢复限制。'),
-            ('后台程序会停止吗？', '不会关机或结束应用。下载、计算和未保存文件继续保持运行；正式限制期间固定开启快捷键保护。'),
-            ('什么时候提醒？', '提前提醒时间在“设置”页选择，支持 5、10、15、30 分钟及自定义 1–120 分钟。关闭提醒不会取消计划。'),
-            ('如何退出预览？', '点击“退出预览”即可。预览不会自动结束，不拦截快捷键，也不改变真实放行记录；到点后真实限制会接管预览。'),
-        ]
-        for title, body in questions:
-            group = tk.Frame(help_body, bg=PAPER)
-            group.pack(fill='x', pady=self.px((0, 8)))
-            answer = self.label(group, body, 9, MUTED, wraplength=520, justify='left')
-            button = ttk.Button(group, text='＋ ' + title, style='Paper.Secondary.TButton')
-            button.pack(fill='x')
-            button.configure(command=lambda b=button, a=answer, t=title: self.toggle_faq(b, a, t))
-            group.bind('<Configure>', lambda e, a=answer: a.configure(wraplength=max(1, e.width - self.px(16))))
-            self.faq_items.append((button, answer))
-        self.label(help_body, f'SleepGate {VERSION} · 离线运行 · 免费', 9, MUTED).pack(anchor='w', pady=self.px((14, 6)))
-        self.label(help_body, '许可证：MIT；第三方完整许可证随发行包提供。', 9, MUTED, wraplength=520, justify='left').pack(anchor='w')
-        self.label(help_body, '数据位置：' + str(self.engine.directory), 9, MUTED, wraplength=520, justify='left').pack(anchor='w', pady=self.px((6, 0)))
+        self.build_about(about)
         for variable in (self.start, self.end, self.cutoff, self.autostart, self.reminder_choice, self.custom_reminder):
             variable.trace_add('write', self.settings_edited)
 
-    def toggle_faq(self, button, answer, title):
-        if answer.winfo_manager():
-            answer.pack_forget()
-            button.configure(text='＋ ' + title)
-        else:
-            answer.pack(fill='x', padx=self.px(8), pady=self.px((8, 10)))
-            button.configure(text='− ' + title)
+    def build_about(self, page):
+        from PIL import Image, ImageTk
+
+        px = self.px
+        canvas = tk.Canvas(page, bg=PAPER, highlightthickness=0)
+        scroll = ttk.Scrollbar(page, command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(fill='both', expand=True)
+        body = tk.Frame(canvas, bg=PAPER)
+        window = canvas.create_window(0, 0, anchor='nw', window=body)
+
+        def layout(event):
+            width = canvas.winfo_width()
+            height = max(canvas.winfo_height(), body.winfo_reqheight())
+            canvas.itemconfigure(window, width=width)
+            canvas.configure(scrollregion=(0, 0, width, height))
+            if height > canvas.winfo_height():
+                scroll.place(relx=1, x=px(25), rely=0, relheight=1, anchor='ne')
+            else:
+                scroll.place_forget()
+                canvas.yview_moveto(0)
+
+        canvas.bind('<Configure>', layout)
+        body.bind('<Configure>', layout)
+
+        def wheel(event):
+            if page.winfo_ismapped():
+                canvas.yview_scroll(-int(event.delta / 120), 'units')
+        self.root.bind('<MouseWheel>', wheel, add='+')
+
+        with Image.open(Path(__file__).with_name('about.png')) as art:
+            self.about_art = ImageTk.PhotoImage(art.resize(px((300, 100)), Image.Resampling.LANCZOS))
+        tk.Label(body, image=self.about_art, bg=PAPER, bd=0).pack(pady=px((27, 3)))
+        tk.Label(body, text='SleepGate', font=('Segoe UI', 24, 'bold'), bg=PAPER, fg=INK).pack()
+        self.label(body, '到了时间，就好好休息。', 10, MUTED).pack(pady=px((1, 19)))
+        self.preview_button = ttk.Button(body, text='预览锁屏', image=self.preview_icon, compound='left',
+                                         style='About.Paper.Primary.TButton', width=4, command=self.start_preview)
+        self.preview_button.pack(pady=px((0, 31)))
+        self.label(body, '使用须知', 13, bold=True).pack(anchor='w', pady=px((0, 8)))
+
+        def divider(parent):
+            tk.Frame(parent, height=px(1), bg='#e9eeeb').pack(fill='x')
+
+        self.faq_items = []
+        for title, text in (
+            ('关闭窗口后还会运行吗？', '会。点击 × 只会将早睡锁收进系统托盘，计划照常执行。修改截止后到本次限制结束前，不能停用计划或退出程序。'),
+            ('锁屏会影响后台任务吗？', '早睡锁只遮挡桌面并限制部分快捷键，不会结束应用。下载和计算可以继续运行。'),
+            ('解锁后还会再次锁屏吗？', '本次时段内不会，即使重启电脑也一样。下一个限制时段开始时，早睡锁会自动恢复锁屏。'),
+        ):
+            if self.faq_items:
+                divider(body)
+            group = tk.Frame(body, bg=PAPER)
+            group.pack(fill='x')
+            answer = self.label(group, text, 10, MUTED, anchor='w', justify='left', wraplength=560)
+            group.bind('<Configure>', lambda e, a=answer: a.configure(wraplength=max(1, e.width-px(20))))
+            button = tk.Button(group, text=title, anchor='w', font=(FONT, 11), fg=INK, bg=PAPER,
+                               activeforeground=GREEN, activebackground=PALE, relief='flat', bd=0,
+                               highlightbackground=PAPER, padx=0, pady=px(13), cursor='hand2',
+                               command=lambda a=answer: self.toggle_faq(a))
+            button.pack(fill='x')
+            arrow = tk.Label(button, image=self.arrows[False], bg=PAPER, cursor='hand2')
+            arrow.place(relx=1, rely=.5, anchor='e', x=-px(4))
+            arrow.bind('<Button-1>', lambda e, b=button: b.invoke())
+            button.arrow = arrow
+            self.faq_items.append((button, answer))
+
+        footer = tk.Frame(page, bg=PAPER)
+        footer.pack(fill='x', side='bottom', before=canvas, pady=px((8, 18)))
+        divider(footer)
+        self.label(footer, '离线运行　·　免费　·　MIT 许可', 10, MUTED).pack(side='left', pady=px((16, 0)))
+        self.folder_button = tk.Button(footer, text='数据目录', image=self.folder_icon, compound='left',
+                                       bg=PAPER, fg=GREEN, font=(FONT, 10), activebackground=PALE,
+                                       relief='flat', bd=0, highlightbackground=PAPER, cursor='hand2',
+                                       command=self.open_data_folder)
+        self.folder_button.pack(side='right', pady=px((16, 0)))
+        self.notices['help'] = self.label(body, '', 9, MUTED, wraplength=480)
+        self.notices['help'].pack(anchor='w')
+        self.about_canvas = canvas
+
+    def open_data_folder(self):
+        try:
+            self.engine.directory.mkdir(parents=True, exist_ok=True)
+            os.startfile(self.engine.directory.resolve())
+        except OSError as error:
+            self.notify('无法打开数据目录：' + str(error), '#a34435', 'help')
+
+    def toggle_faq(self, selected):
+        for button, answer in self.faq_items:
+            opened = answer is selected and not answer.winfo_manager()
+            if opened:
+                answer.pack(fill='x', pady=self.px((0, 12)))
+            else:
+                answer.pack_forget()
+            button.arrow.configure(image=self.arrows[opened])
 
     def clear_notice(self, page):
         job = self.notice_jobs.pop(page, None)
@@ -568,6 +635,8 @@ class App:
             page = next(key for key, frame in self.pages.items() if str(frame) == self.book.select())
         self.clear_notice(page)
         self.notices[page].configure(text=text, fg=color)
+        if page == 'help' and hasattr(self, 'about_canvas'):
+            self.about_canvas.yview_moveto(1)
         if color == GREEN:
             def expire():
                 self.notice_jobs.pop(page, None)

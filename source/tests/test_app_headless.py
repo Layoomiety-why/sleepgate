@@ -275,9 +275,12 @@ class AppControllerTests(unittest.TestCase):
     def test_faq_toggle_does_not_change_settings(self):
         button, answer = View(), View()
         answer.winfo_manager = lambda: 'pack' if answer.visible else ''
-        self.app.toggle_faq(button, answer, '帮助')
+        button.arrow = View()
+        self.app.arrows = [0, 1]
+        self.app.faq_items = [(button, answer)]
+        self.app.toggle_faq(answer)
         self.assertTrue(answer.visible)
-        self.app.toggle_faq(button, answer, '帮助')
+        self.app.toggle_faq(answer)
         self.assertFalse(answer.visible)
         self.assertFalse((Path(self.temp.name) / 'config.json').exists())
 

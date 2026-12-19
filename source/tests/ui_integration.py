@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory(dir=BASE / 'test-data') as td:
         check('unblocked_never_blocks_shortcuts', not app.guard.should_block())
         app.safe_test = True
         check('sidebar_shows_version', app.sidebar_version.winfo_ismapped() and app.sidebar_version.cget('text') == f'v{VERSION}')
-        check('three_top_tabs', [app.book.tab(tab, 'text') for tab in app.book.tabs()] == ['首页', '设置', '说明与帮助'])
+        check('three_top_tabs', [app.book.tab(tab, 'text') for tab in app.book.tabs()] == ['首页', '设置', '关于'])
         check('dpi_window_scaled_together', root.winfo_width() == app.px(1000) and root.winfo_height() == app.px(730))
         positions = []
         for index, name in enumerate(('home', 'schedule', 'about')):
