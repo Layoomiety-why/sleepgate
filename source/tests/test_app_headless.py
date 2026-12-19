@@ -52,8 +52,10 @@ class AppControllerTests(unittest.TestCase):
         a.reminder_choice = tk.StringVar(self.tcl)
         a.custom_reminder = tk.StringVar(self.tcl)
         for name in ('save_button', 'disable_button', 'home_button', 'overnight_label',
+                     'home_reminder', 'home_cutoff', 'daily_duration', 'countdown_title', 'countdown_value',
                      'custom_reminder_frame', 'reminder_error', 'plan_status', 'home_time', 'countdown_label'):
             setattr(a, name, View())
+        a.reminder_buttons = []
         a.notice_jobs = {}
         a.time_hint = View()
         a.notices = {key: View() for key in ('home', 'settings', 'help')}
@@ -239,7 +241,7 @@ class AppControllerTests(unittest.TestCase):
             picker.return_value.show.return_value = '22:59'
             a.pick_time(a.cutoff, 'test')
             self.assertEqual(a.cutoff.get(), '22:59')
-            self.assertEqual(a.time_hint.cget('text'), '每天')
+            self.assertIn('每天 22:59 至次日 07:00', a.time_hint.cget('text'))
 
     def test_success_timer_is_per_page_and_cannot_clear_new_error(self):
         a = self.app
@@ -271,6 +273,28 @@ class AppControllerTests(unittest.TestCase):
             startup.assert_not_called()
         self.assertEqual(Engine(self.temp.name).config['cutoff'], '15:35')
         self.assertEqual(a.home_button.cget('state'), 'disabled')
+
+    def test_midnight_summary_and_previous_day_reminder(self):
+        self.engine.config.update(start='00:05', end='08:15', cutoff='22:00', reminder_minutes=15)
+        a = self.app
+        a.load_form()
+        self.assertEqual(a.home_reminder.cget('text'), '前一天 23:50')
+        self.assertEqual(a.daily_duration.cget('text'), '每天锁屏 8 小时 10 分钟')
+        self.assertIn('22:00 至次日 08:15', a.time_hint.cget('text'))
+        a.end.set('08:05')
+        self.assertEqual(a.daily_duration.cget('text'), '每天锁屏 8 小时')
+        self.assertIn('08:15', a.home_time.cget('text'))
+
+    def test_same_day_summary_and_countdown(self):
+        self.engine.config.update(start='10:00', end='10:25', cutoff='09:30', enabled=True)
+        a = self.app
+        a.load_form()
+        self.assertEqual(a.countdown_value.cget('text'), '1 小时')
+        self.assertEqual(a.daily_duration.cget('text'), '每天锁屏 25 分钟')
+        self.assertIn('09:30 至 10:25', a.time_hint.cget('text'))
+        self.clock += timedelta(minutes=59, seconds=58)
+        a.refresh_home(a.home_state)
+        self.assertEqual(a.countdown_value.cget('text'), '2 秒')
 
     def test_faq_toggle_does_not_change_settings(self):
         button, answer = View(), View()

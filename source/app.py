@@ -319,43 +319,52 @@ class App:
 
         style.configure('.', font=(FONT, 10), background=BG, foreground=INK)
         style.configure('TNotebook', background=BG, borderwidth=0, tabmargins=self.px((0, 0, 0, 12)))
-        tab_idle, tab_selected, tab_hover = rounded(BG), rounded(PALE), rounded('#ecf1ee')
+        tab_idle, tab_selected, tab_hover = rounded(BG), rounded('#deebe3'), rounded('#ecf1ee')
         style.element_create('SleepGate.tab', 'image', tab_idle,
                              ('selected', tab_selected), ('active', tab_hover), border=self.px(8), padding=0, sticky='nsew')
         style.layout('TNotebook.Tab', [('SleepGate.tab', {'sticky': 'nsew', 'children': [
             ('Notebook.padding', {'sticky': 'nsew', 'children': [('Notebook.label', {'sticky': 'nsew'})]})]})])
-        style.configure('TNotebook.Tab', padding=self.px((18, 11)), foreground=MUTED, relief='flat', shiftrelief=0)
-        style.map('TNotebook.Tab', foreground=[('selected', GREEN), ('active', INK)],
+        style.configure('TNotebook.Tab', padding=self.px((21, 9)), foreground=MUTED, relief='flat', shiftrelief=0)
+        style.map('TNotebook.Tab', font=[('selected', (FONT, 10, 'bold'))], foreground=[('selected', GREEN), ('active', INK)],
                   padding=[], expand=[('selected', (0, 0, 0, 0))])
         style.layout('TNotebook', [('Notebook.client', {'sticky': 'nswe'})])
         style.configure('TNotebook', bordercolor=PAPER, lightcolor=PAPER, darkcolor=PAPER)
         style.configure('TFrame', background=BG)
         style.configure('Paper.TFrame', background=PAPER)
-        def checkbox(selected=False, active=False, focus=False, disabled=False):
-            fill = ('#91a49b' if disabled else GREEN) if selected else PAPER
-            border = GREEN if active or focus else '#a9bab1'
-            def draw(d, p):
-                d.rounded_rectangle((p(2), p(2), p(20), p(20)), radius=p(4),
-                                    fill=fill, outline=fill if selected else border, width=p(1))
-                if selected:
-                    d.line([(p(6), p(11)), (p(10), p(15)), (p(16), p(8))],
-                           fill='white', width=p(2), joint='curve')
-                if focus:
-                    d.rounded_rectangle((p(0), p(0), p(22), p(22)), radius=p(6),
-                                        outline='#78a28e', width=p(1))
-            return asset((29, 23), draw)
+        for name, color in [('Hero', '#ebf3ee'), ('Choice', BG), ('Badge', '#e6f1eb'), ('Page', PAPER)]:
+            style.element_create(name, 'image', rounded(color), border=self.px(8), sticky='nswe')
+            style.layout(name + '.TFrame', [(name, {'sticky': 'nswe', 'children': [
+                ('Frame.padding', {'sticky': 'nswe'})]})])
+            style.configure(name + '.TFrame', background=BG if name == 'Page' else PAPER)
 
-        style.element_create('SleepGate.check', 'image', checkbox(),
-                             ('disabled', 'selected', checkbox(True, disabled=True)),
-                             ('focus', 'selected', checkbox(True, focus=True)),
-                             ('focus', checkbox(focus=True)),
-                             ('active', 'selected', checkbox(True, active=True)),
-                             ('selected', checkbox(True)), ('active', checkbox(active=True)), sticky='w')
-        style.layout('TCheckbutton', [('Checkbutton.padding', {'sticky': 'nswe', 'children': [
-            ('SleepGate.check', {'side': 'left', 'sticky': 'w'}),
+        def switch(on, disabled=False):
+            def draw(d, p):
+                color = ('#91a49b' if on else '#d8e0dc') if disabled else (GREEN if on else '#91a099')
+                d.rounded_rectangle((0, 0, p(42), p(24)), radius=p(12), fill=color)
+                x = 22 if on else 4
+                d.ellipse((p(x), p(4), p(x+16), p(20)), fill=PAPER)
+            return asset((42, 24), draw)
+
+        style.element_create('SleepGate.switch', 'image', switch(False),
+                             ('disabled', 'selected', switch(True, True)), ('disabled', switch(False, True)),
+                             ('selected', switch(True)), sticky='e')
+        style.layout('TCheckbutton', [('Checkbutton.focus', {'sticky': 'nswe', 'children': [
+            ('SleepGate.switch', {'side': 'right', 'sticky': 'e'}),
             ('Checkbutton.label', {'side': 'left', 'sticky': 'w'})]})])
-        style.configure('TCheckbutton', background=PAPER, padding=self.px((0, 3)), indicatorspace=self.px(8))
+        style.configure('TCheckbutton', background=PAPER, font=(FONT, 11))
         style.map('TCheckbutton', background=[('active', PAPER)], foreground=[('disabled', MUTED)])
+
+        style.element_create('SleepGate.segment', 'image', rounded(BG),
+                             ('disabled', 'selected', rounded('#91a49b')), ('selected', rounded(GREEN)),
+                             ('!disabled', 'active', rounded('#dce9e0')), border=self.px(8), sticky='nswe')
+        style.layout('Segment.TRadiobutton', [('SleepGate.segment', {'sticky': 'nswe', 'children': [
+            ('Radiobutton.focus', {'sticky': 'nswe', 'children': [('Radiobutton.label', {'sticky': 'nswe'})]})]})])
+        style.configure('Segment.TRadiobutton', background=BG, foreground=INK, anchor='center')
+        style.map('Segment.TRadiobutton', foreground=[('selected', PAPER), ('disabled', MUTED)],
+                  background=[('active', BG)])
+        style.configure('Quiet.Toolbutton', background=PAPER, foreground=INK, padding=self.px((8, 6)))
+        style.map('Quiet.Toolbutton', background=[('disabled', PAPER), ('active', PALE), ('!disabled', PAPER)],
+                  foreground=[('disabled', MUTED)])
         style.configure('TLabel', background=PAPER)
         for field in ('TEntry', 'TSpinbox', 'TCombobox'):
             style.configure(field, fieldbackground='#f8faf9', bordercolor='#d5dfd9',
@@ -392,7 +401,7 @@ class App:
         self.arrows = [asset((16, 16), lambda d, p: d.line(
             (p(3), p(y), p(8), p(16-y), p(13), p(y)), '#607c70', p(1))) for y in (6, 10)]
         style.configure('Lock.Secondary.TButton', font=(FONT, 13, 'bold'), padding=self.px((32, 11)))
-        style.configure('Time.Secondary.TButton', background=PAPER, font=(FONT, 20), padding=self.px((14, 10)))
+        style.configure('Time.Secondary.TButton', background=PAPER, font=('Segoe UI', 18, 'bold'), padding=self.px((10, 10)))
         style.map('Time.Secondary.TButton', background=[('disabled', PAPER), ('!disabled', PAPER)])
         style.element_create('SleepGate.TimeCard', 'image', rounded(PALE), ('focus', rounded(PALE, GREEN)),
                              border=self.px(8), padding=0, sticky='nsew')
@@ -451,82 +460,134 @@ class App:
         self.pages = {}
         self.notices = {}
         for key, title in [('home', '首页'), ('settings', '设置'), ('help', '关于')]:
-            page = ttk.Frame(book, style='Paper.TFrame', padding=self.px((40, 0) if key == 'help' else 22))
+            page = ttk.Frame(book, style='Page.TFrame', padding=self.px((40, 0) if key == 'help' else (38, 30, 38, 15)))
             book.add(page, text=title)
             self.pages[key] = page
             if key == 'help':
                 continue
-            notice = self.label(page, '', 9, MUTED, wraplength=580, justify='left')
-            notice.pack(side='bottom', fill='x', pady=self.px((12, 0)))
+            notice = self.label(page, '', 9, MUTED, wraplength=510, justify='left')
+            notice.pack(side='bottom', fill='x')
             self.notices[key] = notice
         home, schedule, about = self.pages.values()
 
-        self.label(home, '每日作息', 12, MUTED).pack(anchor='w', pady=self.px((4, 22)))
-        card = tk.Frame(home, bg=PALE, padx=self.px(24), pady=self.px(26))
-        card.pack(fill='x')
-        self.plan_status = self.label(card, '', 18, GREEN, PALE, True)
-        self.plan_status.pack(anchor='w')
-        self.home_time = self.label(card, '', 24, INK, PALE, True, wraplength=520, justify='left')
-        self.home_time.pack(anchor='w', pady=self.px((22, 8)))
-        self.label(card, '每天', 10, MUTED, PALE).pack(anchor='w')
-        self.countdown_label = self.label(card, '', 11, MUTED, PALE, wraplength=520, justify='left')
-        self.countdown_label.pack(anchor='w', pady=self.px((22, 0)))
-        home_actions = tk.Frame(home, bg=PAPER)
-        home_actions.pack(fill='x', pady=self.px((24, 0)))
-        self.home_button = ttk.Button(home_actions, text='设置并启用', style='Paper.Primary.TButton', command=self.open_setup)
-        self.home_button.pack(side='left')
-        self.disable_button = ttk.Button(home_actions, text='停用计划', style='Paper.Secondary.TButton', command=self.disable_schedule)
+        self.build_home(home)
+        self.build_settings(schedule)
+        self.build_about(about)
+        for variable in (self.start, self.end, self.cutoff, self.autostart, self.reminder_choice, self.custom_reminder):
+            variable.trace_add('write', self.settings_edited)
 
+    def divider(self, parent):
+        tk.Frame(parent, height=self.px(1), bg='#e8eee9').pack(fill='x')
+
+    def action_row(self, page):
+        footer = tk.Frame(page, bg=PAPER)
+        footer.pack(side='bottom', fill='x')
+        self.divider(footer)
+        actions = tk.Frame(footer, bg=PAPER)
+        actions.pack(fill='x', pady=self.px((18, 0)))
+        return actions
+
+    def build_home(self, home):
+        from PIL import Image, ImageTk, ImageChops
+
+        px = self.px
+        heading = tk.Frame(home, bg=PAPER)
+        heading.pack(fill='x')
+        self.label(heading, '每日作息', 17, bold=True).pack(side='left')
+        badge = ttk.Frame(heading, style='Badge.TFrame', padding=px((12, 4)))
+        badge.pack(side='right')
+        self.label(badge, '● ', 8, GREEN, '#e6f1eb').pack(side='left')
+        self.plan_status = self.label(badge, '', 10, GREEN, '#e6f1eb')
+        self.plan_status.pack(side='left')
+
+        card = ttk.Frame(home, style='Hero.TFrame', height=px(178))
+        card.pack(fill='x', pady=px((24, 20)))
+        tint = '#ebf3ee'
+        with Image.open(Path(__file__).with_name('about.png')) as art:
+            hills = art.convert('RGB').resize(px((288, 96)), Image.Resampling.LANCZOS)
+            self.home_art = ImageTk.PhotoImage(ImageChops.multiply(hills, Image.new('RGB', hills.size, tint)))
+        tk.Label(card, image=self.home_art, bg=tint, bd=0).place(relx=1, rely=1, anchor='se', x=-px(4), y=-px(4))
+        self.countdown_title = self.label(card, '', 10, MUTED, tint)
+        self.countdown_title.place(x=px(28), y=px(25))
+        self.countdown_value = self.label(card, '', 30, INK, tint, True)
+        self.countdown_value.place(x=px(26), rely=.51, anchor='w')
+        self.countdown_label = self.label(card, '', 10, MUTED, tint)
+        self.countdown_label.place(x=px(28), rely=1, y=-px(24), anchor='sw')
+
+        def detail_row(title):
+            row = tk.Frame(home, bg=PAPER)
+            row.pack(fill='x', pady=px((15, 19)))
+            self.label(row, title, 10, MUTED).pack(side='left')
+            value = self.label(row, '', 12, bold=True)
+            value.pack(side='right')
+            return value
+
+        self.home_time = detail_row('每天锁屏')
+        self.divider(home)
+        self.home_reminder = detail_row('提前提醒')
+        self.divider(home)
+        self.home_cutoff = detail_row('修改截止')
+        actions = self.action_row(home)
+        self.home_button = ttk.Button(actions, style='Paper.Primary.TButton', command=self.open_setup)
+        self.home_button.pack(side='left')
+        self.disable_button = ttk.Button(actions, text='停用计划', style='Quiet.Toolbutton', command=self.disable_schedule)
+
+    def build_settings(self, schedule):
+        px = self.px
         self.start = tk.StringVar()
         self.end = tk.StringVar()
         self.cutoff = tk.StringVar()
         self.autostart = tk.BooleanVar()
         self.reminder_choice = tk.StringVar()
         self.custom_reminder = tk.StringVar()
-
-        self.label(schedule, '作息时间', 16, bold=True).pack(anchor='w', pady=self.px((0, 18)))
+        self.label(schedule, '作息设置', 17, bold=True).pack(anchor='w', pady=px((0, 24)))
         times = tk.Frame(schedule, bg=PAPER)
         times.pack(fill='x')
         self.time_buttons = []
-        for caption, variable in [('开始时间', self.start), ('结束时间', self.end), ('修改截止时间', self.cutoff)]:
+        fields = [('每天开始', self.start), ('结束', self.end), ('修改截止', self.cutoff)]
+        for index, (caption, variable) in enumerate(fields):
+            times.columnconfigure(index, weight=1, uniform='time')
             col = tk.Frame(times, bg=PAPER)
-            col.pack(side='left', padx=self.px((0, 28)))
+            col.grid(row=0, column=index, sticky='ew', padx=px((6 if index else 0, 6 if index < 2 else 0)))
             heading = tk.Frame(col, bg=PAPER)
-            heading.pack(fill='x', pady=self.px((0, 7)))
-            self.label(heading, caption, color=MUTED).pack(side='left')
-            if caption == '结束时间':
-                self.overnight_label = self.label(heading, '', 9, GREEN)
-                self.overnight_label.pack(side='left', padx=self.px((8, 0)))
-            button = ttk.Button(col, textvariable=variable, width=8, style='Time.Secondary.TButton', cursor='hand2',
+            heading.pack(fill='x', pady=px((0, 8)))
+            if variable is self.end:
+                self.overnight_label = self.label(heading, '', 10, MUTED, padx=0)
+                self.overnight_label.pack(side='left')
+            self.label(heading, caption, color=MUTED, padx=0).pack(side='left')
+            button = ttk.Button(col, textvariable=variable, width=0, style='Time.Secondary.TButton', cursor='hand2',
                                 command=lambda v=variable, title=caption: self.pick_time(v, title))
-            button.pack(anchor='w')
+            button.pack(fill='x')
             self.time_buttons.append(button)
-        self.time_hint = self.label(schedule, '每天', 10, MUTED, wraplength=560, justify='left')
-        self.time_hint.pack(anchor='w', pady=self.px((12, 24)))
-        self.label(schedule, '提前提醒', 11, bold=True).pack(anchor='w', pady=self.px((0, 10)))
-        reminder_row = tk.Frame(schedule, bg=PAPER)
-        reminder_row.pack(fill='x')
-        self.reminder_combo = ttk.Combobox(reminder_row, textvariable=self.reminder_choice,
-                                          values=('5 分钟', '10 分钟', '15 分钟', '30 分钟', '自定义'),
-                                          state='readonly', width=12)
-        self.reminder_combo.pack(side='left')
-        self.custom_reminder_frame = tk.Frame(reminder_row, bg=PAPER)
+        self.time_hint = self.label(schedule, '', 10, MUTED, wraplength=510, justify='left')
+        self.time_hint.pack(anchor='w', pady=px((20, 18)))
+        self.divider(schedule)
+        self.label(schedule, '提前提醒', 12, bold=True).pack(anchor='w', pady=px((21, 16)))
+        choices = ttk.Frame(schedule, style='Choice.TFrame', padding=px(5))
+        choices.pack(fill='x')
+        self.reminder_buttons = []
+        for i, name in enumerate(('5 分钟', '10 分钟', '15 分钟', '30 分钟', '自定义')):
+            choices.columnconfigure(i, weight=1, uniform='reminder')
+            button = ttk.Radiobutton(choices, text=name, value=name, variable=self.reminder_choice,
+                                     style='Segment.TRadiobutton', cursor='hand2')
+            button.grid(row=0, column=i, sticky='ew', ipady=px(2), padx=px(2))
+            self.reminder_buttons.append(button)
+        custom = tk.Frame(schedule, bg=PAPER)
+        custom.pack(fill='x', pady=px((8, 0)))
+        self.custom_reminder_frame = tk.Frame(custom, bg=PAPER)
         self.custom_reminder_entry = ttk.Entry(self.custom_reminder_frame, textvariable=self.custom_reminder, width=6)
         self.custom_reminder_entry.pack(side='left')
-        self.label(self.custom_reminder_frame, '分钟（1–120）', 9, MUTED).pack(side='left', padx=self.px((8, 0)))
-        self.reminder_error = self.label(schedule, '', 9, '#a34435', wraplength=560, justify='left')
-        self.reminder_error.pack(anchor='w', pady=self.px((6, 14)))
-        self.autostart_check = ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart)
-        self.autostart_check.pack(anchor='w', pady=self.px(5))
-        self.label(schedule, '截止后至限制结束，不能修改、停用或退出。', 9, MUTED, wraplength=560).pack(anchor='w', pady=self.px(8))
-        self.settings_actions = tk.Frame(schedule, bg=PAPER)
-        self.settings_actions.pack(side='bottom', fill='x', pady=self.px((18, 0)))
-        self.save_button = ttk.Button(self.settings_actions, text='保存并启用', style='Paper.Primary.TButton', command=self.save)
-        self.save_button.pack(side='left')
-
-        self.build_about(about)
-        for variable in (self.start, self.end, self.cutoff, self.autostart, self.reminder_choice, self.custom_reminder):
-            variable.trace_add('write', self.settings_edited)
+        self.label(self.custom_reminder_frame, '分钟（1–120）', 9, MUTED).pack(side='left', padx=px((8, 0)))
+        self.reminder_error = self.label(custom, '', 9, '#a34435', wraplength=320, justify='left')
+        self.reminder_error.pack(side='right')
+        self.autostart_check = ttk.Checkbutton(schedule, text='随 Windows 登录自动运行', variable=self.autostart,
+                                              cursor='hand2')
+        self.autostart_check.pack(fill='x', pady=px((4, 0)))
+        self.settings_actions = self.action_row(schedule)
+        self.daily_duration = self.label(self.settings_actions, '', 10, MUTED)
+        self.daily_duration.pack(side='left')
+        self.save_button = ttk.Button(self.settings_actions, style='Paper.Primary.TButton', command=self.save)
+        self.save_button.pack(side='right')
 
     def build_about(self, page):
         from PIL import Image, ImageTk
@@ -568,9 +629,6 @@ class App:
         self.preview_button.pack(pady=px((0, 31)))
         self.label(body, '使用须知', 13, bold=True).pack(anchor='w', pady=px((0, 8)))
 
-        def divider(parent):
-            tk.Frame(parent, height=px(1), bg='#e9eeeb').pack(fill='x')
-
         self.faq_items = []
         for title, text in (
             ('关闭窗口后还会运行吗？', '会。点击 × 只会将早睡锁收进系统托盘，计划照常执行。修改截止后到本次限制结束前，不能停用计划或退出程序。'),
@@ -578,7 +636,7 @@ class App:
             ('解锁后还会再次锁屏吗？', '本次时段内不会，即使重启电脑也一样。下一个限制时段开始时，早睡锁会自动恢复锁屏。'),
         ):
             if self.faq_items:
-                divider(body)
+                self.divider(body)
             group = tk.Frame(body, bg=PAPER)
             group.pack(fill='x')
             answer = self.label(group, text, 10, MUTED, anchor='w', justify='left', wraplength=560)
@@ -596,7 +654,7 @@ class App:
 
         footer = tk.Frame(page, bg=PAPER)
         footer.pack(fill='x', side='bottom', before=canvas, pady=px((8, 18)))
-        divider(footer)
+        self.divider(footer)
         self.label(footer, '离线运行　·　免费　·　MIT 许可', 10, MUTED).pack(side='left', pady=px((16, 0)))
         self.folder_button = tk.Button(footer, text='数据目录', image=self.folder_icon, compound='left',
                                        bg=PAPER, fg=GREEN, font=(FONT, 10), activebackground=PALE,
@@ -667,6 +725,7 @@ class App:
     def settings_edited(self, *args):
         self.clear_notice('settings')
         self.reminder_error.configure(text='')
+        self.update_summary()
         self.refresh_settings_state()
 
     def refresh_settings_state(self):
@@ -684,17 +743,17 @@ class App:
             widget = getattr(self, name, None)
             if widget is not None:
                 widget.configure(state='disabled' if locked else 'normal')
-        if hasattr(self, 'reminder_combo'):
-            self.reminder_combo.configure(state='disabled' if locked else 'readonly')
+        for button in self.reminder_buttons:
+            button.configure(state='disabled' if locked else 'normal')
         if enabled:
-            self.disable_button.pack(side='left', padx=self.px((12, 0)))
+            self.disable_button.pack(side='right')
         else:
             self.disable_button.pack_forget()
         action = '调整计划' if enabled else '设置并启用'
         self.home_button.configure(text='计划已锁定' if locked else action, state='disabled' if locked else 'normal')
         self.overnight_label.configure(text='次日' if self.end.get() < self.start.get() else '')
         if self.reminder_choice.get() == '自定义':
-            self.custom_reminder_frame.pack(side='left', padx=self.px((12, 0)))
+            self.custom_reminder_frame.pack(side='left')
         else:
             self.custom_reminder_frame.pack_forget()
 
@@ -707,32 +766,56 @@ class App:
         self.custom_reminder.set(str(c['reminder_minutes']))
         self.reminder_choice.set(f"{c['reminder_minutes']} 分钟" if c['reminder_minutes'] in (5, 10, 15, 30) else '自定义')
         self.refresh_settings_state()
+        self.update_summary()
         self.refresh_home(getattr(self, 'home_state', {'blocked': False, 'released': False, 'end': None}))
+
+    @staticmethod
+    def duration_text(total):
+        hours, mins = divmod(total, 60)
+        parts = [f'{hours} 小时'] if hours else []
+        if mins:
+            parts.append(f'{mins} 分钟')
+        return ' '.join(parts)
+
+    def update_summary(self):
+        start, end, cutoff = self.start.get(), self.end.get(), self.cutoff.get()
+        if not all((start, end, cutoff)):
+            return
+        day = '次日 ' if end < cutoff else ' '
+        self.time_hint.configure(text=f'每天 {cutoff} 至{day}{end}，不能修改计划、停用或退出。', fg=MUTED)
+        duration = self.duration_text((minutes(end) - minutes(start)) % 1440)
+        self.daily_duration.configure(text=f'每天锁屏 {duration}')
 
     def refresh_home(self, state):
         self.home_state = state
         c = self.engine.config
         suffix = '次日 ' if c['end'] < c['start'] else ''
-        self.home_time.configure(text=f"{c['start']} — {suffix}{c['end']}")
+        self.home_time.configure(text=f"{c['start']}　—　{suffix}{c['end']}")
+        reminder = minutes(c['start']) - c['reminder_minutes']
+        h, m = divmod(reminder % 1440, 60)
+        self.home_reminder.configure(text=('前一天 ' if reminder < 0 else '') + f'{h:02d}:{m:02d}')
+        end = self.engine.commitment_end()
+        self.home_cutoff.configure(text=f'已锁定至 {end:%m月%d日 %H:%M}' if end else f"每天 {c['cutoff']}")
         if not c['enabled']:
-            title, detail = '尚未启用', '计划已准备好，启用后每天执行'
-        elif state['blocked']:
-            title, detail = '正在限制', f"本次至 {state['end']:%H:%M}"
+            title, caption = '尚未启用', '每天计划锁屏'
+            value = self.duration_text((minutes(c['end']) - minutes(c['start'])) % 1440)
+            detail = '启用后每天执行'
         else:
             now = self.engine.now()
-            upcoming = next_start(c, now)
-            day = '今天' if upcoming.date() == now.date() else '明天'
-            seconds = max(0, int((upcoming - now).total_seconds()))
-            hours, rest = divmod(seconds, 3600)
-            duration = f'{hours} 小时 {rest // 60} 分钟' if hours else (f'{rest // 60} 分钟' if rest >= 60 else f'{rest} 秒')
-            title = '本次已放行' if state['released'] else '计划已启用'
-            detail = f"{'下次恢复' if state['released'] else '下次开始'}：{day} {upcoming:%H:%M}\n还有 {duration}"
+            target = state['end'] if state['blocked'] else next_start(c, now)
+            day = '今天' if target.date() == now.date() else '明天'
+            seconds = max(0, math.ceil((target - now).total_seconds()))
+            value = self.duration_text(seconds // 60) if seconds >= 60 else f'{seconds} 秒'
+            if state['blocked']:
+                title, caption, action = '正在限制', '距离本次结束还有', '结束'
+            else:
+                title = '本次已放行' if state['released'] else '计划已启用'
+                caption = '距离下次锁屏还有'
+                action = '恢复锁屏' if state['released'] else '开始'
+            detail = f'{day} {target:%H:%M} {action}'
         self.plan_status.configure(text=title, fg=GREEN if c['enabled'] else MUTED)
-        end = self.engine.commitment_end()
-        if end is not None:
-            detail += f'\n计划已锁定至 {end:%m月%d日 %H:%M}'
-        elif c['enabled']:
-            detail += f"\n每天 {c['cutoff']} 截止修改"
+        self.countdown_title.configure(text=caption)
+        self.countdown_value.configure(text=value, font=(FONT, 26 if len(value) > 8 else 30, 'bold'))
         self.countdown_label.configure(text=detail)
 
     def pick_time(self, variable, caption):
@@ -749,7 +832,6 @@ class App:
             except ValueError as error:
                 self.time_hint.configure(text=str(error), fg='#a34435')
                 return
-            self.time_hint.configure(text='每天', fg=MUTED)
             variable.set(value)
 
     def reject_locked(self, page='home'):
@@ -763,7 +845,7 @@ class App:
 
     def save(self):
         self.clear_notice('settings')
-        self.time_hint.configure(text='每天', fg=MUTED)
+        self.update_summary()
         if self.reject_locked('settings'):
             return
         if self.engine.config['enabled'] and not self.settings_changed():
