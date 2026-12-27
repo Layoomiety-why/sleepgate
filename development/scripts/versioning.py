@@ -19,7 +19,9 @@ import urllib.error
 import urllib.request
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = 'development/src'
+LICENSES = 'development/licenses'
 EVIDENCE = ROOT / 'verification/version-management'
 SHANGHAI = timezone(timedelta(hours=8))
 
@@ -82,12 +84,13 @@ def verify_source(entry, repo=ROOT):
     commit = git('rev-parse', f'{tag}^{{commit}}', cwd=repo)
     if commit != entry['git_commit']:
         raise RuntimeError(f'Tag commit mismatch: {tag}')
-    actual = set(git('ls-tree', '-r', '--name-only', tag, 'source', cwd=repo).splitlines())
-    expected = {'source/' + name for name in entry['source_sha256']}
+    source_dir = entry.get('source_path', 'source')
+    actual = set(git('ls-tree', '-r', '--name-only', tag, source_dir, cwd=repo).splitlines())
+    expected = {source_dir + '/' + name for name in entry['source_sha256']}
     if actual != expected:
         raise RuntimeError(f'Source file set mismatch: {tag}')
     for name, expected_hash in entry['source_sha256'].items():
-        contents = git('show', f'{tag}:source/{name}', cwd=repo, binary=True)
+        contents = git('show', f'{tag}:{source_dir}/{name}', cwd=repo, binary=True)
         if hashlib.sha256(contents).hexdigest() != expected_hash:
             raise RuntimeError(f'Source hash mismatch: {tag}/{name}')
     return commit
@@ -126,7 +129,7 @@ def inspect_package(archive, entry):
                 raise RuntimeError('Unsafe archive member')
             if name.endswith('/'):
                 raise RuntimeError('Unexpected directory entry')
-            if parts[-1].lower() in {'config.json', 'state.json', 'error.log'} or name.startswith(('source/', 'verification/')):
+            if parts[-1].lower() in {'config.json', 'state.json', 'error.log'} or name.startswith(('source/', 'development/', 'verification/')):
                 raise RuntimeError('Private data or source snapshot in binary package')
         sums = {}
         for line in zf.read('SHA256SUMS.txt').decode('utf-8').splitlines():
@@ -192,10 +195,10 @@ def package(version, exe_path=None):
         staging = Path(td)
         shutil.copyfile(exe_path, staging / 'SleepGate.exe')
         for name in ('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'):
-            (staging / name).write_bytes(git('show', f'v{version}:source/{name}', binary=True))
+            (staging / name).write_bytes(git('show', f"v{version}:{entry.get('source_path', 'source')}/{name}", binary=True))
         # Copy only committed license texts, never untracked files in a local directory.
-        for name in git('ls-tree', '-r', '--name-only', 'HEAD', 'licenses').splitlines():
-            target = staging / name
+        for name in git('ls-tree', '-r', '--name-only', 'HEAD', LICENSES).splitlines():
+            target = staging / 'licenses' / Path(name).relative_to(LICENSES)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(git('show', 'HEAD:' + name, binary=True))
         if version_key(version) < (0, 3, 0):
@@ -650,26 +653,28 @@ def register(version, manifest_path, exe_path):
     if manifest['version'] != version or not manifest.get('embedded_modules_match_source'):
         raise RuntimeError('A verified source/embedded-module build manifest is required')
     hashes = manifest['sha256']
-    source = {k[7:]: v for k, v in hashes.items() if k.startswith('source/') and not k.startswith('source/dist/')}
-    actual_names = {p[7:] for p in git('ls-tree', '-r', '--name-only', 'HEAD', 'source').splitlines()}
+    prefix = SOURCE + '/'
+    source = {k[len(prefix):]: v for k, v in hashes.items()
+              if k.startswith(prefix) and not k.startswith(prefix + 'dist/')}
+    actual_names = {p[len(prefix):] for p in git('ls-tree', '-r', '--name-only', 'HEAD', SOURCE).splitlines()}
     if set(source) != actual_names:
         raise RuntimeError('Build manifest must include every tracked source file')
     for name, digest in source.items():
-        if sha(ROOT / 'source' / name) != digest:
+        if sha(ROOT / SOURCE / name) != digest:
             raise RuntimeError('Source changed since build validation')
-        if hashlib.sha256(git('show', 'HEAD:source/' + name, binary=True)).hexdigest() != digest:
+        if hashlib.sha256(git('show', 'HEAD:' + prefix + name, binary=True)).hexdigest() != digest:
             raise RuntimeError('Commit source differs from validated source')
-    if sha(exe_path) != hashes['source/dist/SleepGate.exe']:
+    if sha(exe_path) != hashes[prefix + 'dist/SleepGate.exe']:
         raise RuntimeError('Executable changed since build validation')
-    core = (ROOT / 'source/core.py').read_text(encoding='utf-8-sig')
+    core = (ROOT / SOURCE / 'core.py').read_text(encoding='utf-8-sig')
     if not re.search(r"^VERSION\s*=\s*['\"]" + re.escape(version) + r"['\"]", core, re.M):
         raise RuntimeError('Application VERSION does not match requested release')
-    entry = {'version': version, 'git_commit': git('rev-parse', 'HEAD'), 'source_sha256': source,
+    entry = {'version': version, 'git_commit': git('rev-parse', 'HEAD'), 'source_path': SOURCE, 'source_sha256': source,
              'exe_sha256': sha(exe_path), 'historical_import': False}
     entries.append(entry)
     write_json(ROOT / 'docs/versions.json', {'schema_version': 1, 'versions': entries})
     local = read_json(EVIDENCE / 'catalog-local.json')
-    local['versions'][version] = {'source': str(ROOT / 'source'), 'exe': str(Path(exe_path).absolute())}
+    local['versions'][version] = {'source': str(ROOT / SOURCE), 'exe': str(Path(exe_path).absolute())}
     write_json(EVIDENCE / 'catalog-local.json', local)
     git('tag', '-a', 'v' + version, entry['git_commit'], '-m', 'SleepGate ' + version)
     print('Registered source commit and annotated tag; commit docs/versions.json, test, then push.', flush=True)

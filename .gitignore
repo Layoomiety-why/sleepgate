@@ -34,3 +34,6 @@ backups/
 .env.*
 *.pem
 *.key
+/development/rust/target/
+/development/test-data/
+/development/verification/

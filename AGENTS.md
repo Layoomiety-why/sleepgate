@@ -4,7 +4,7 @@
 
 本项目用于维护和优化用户自行开发的 Windows 软件“早睡锁 SleepGate”（口述名称 Sleep Gates）。它是离线的早睡自律工具：按计划全屏遮挡桌面，正确口令解除本次整个限制时段，下一次时段恢复限制；支持托盘、单实例唤起、快捷键保护和当前用户登录自启动。
 
-历史初始化基线为 **0.2.0**，不代表当前版本。当前开发版本以 `source/core.py` 的 `VERSION` 为准，已部署版本以正式 EXE 的哈希及对应发行清单核验；状态说明分别见 `docs/STATUS.md` 和本地 `PROJECT_STATUS.md`。具体优化范围以用户当次要求为准。
+历史初始化基线为 **0.2.0**，不代表当前版本。当前开发版本以 `development/src/core.py` 的 `VERSION` 为准，已部署版本以正式 EXE 的哈希及对应发行清单核验；状态说明分别见 `docs/STATUS.md` 和本地 `PROJECT_STATUS.md`。具体优化范围以用户当次要求为准。
 
 ## 表达与执行规范
 
@@ -19,7 +19,7 @@
 | 用途 | 位置 |
 | --- | --- |
 | 维护项目根目录 | `E:\01-doingnow\sleepgate` |
-| 开发源码 | 本项目的 `source\` |
+| 开发源码 | 本项目的 `development\src\` |
 | 正式安装目录 | `F:\Program Files\SleepGate` |
 | 桌面快捷方式 | `C:\Users\wanghy\Desktop\SleepGate.exe - 快捷方式.lnk` |
 | 正式运行数据 | `%LOCALAPPDATA%\SleepGate` |
@@ -27,7 +27,7 @@
 | 初始化核验回执 | `verification\initialization.json` |
 | 原版验证记录 | `verification\baseline-0.2.0\` |
 
-- 开发修改以本项目 `source\` 为准。它在 2026-12-10 从安装目录完整复制，初始化时 11 个文件的 SHA256 均与原发行清单一致。
+- 开发修改以本项目 `development\src\` 为准。它在 2026-12-10 从安装目录完整复制，初始化时 11 个文件的 SHA256 均与原发行清单一致。
 - 安装目录中的 `source\` 是随已部署版本交付的源码；开发变更不会自动更新正式 EXE。
 - 不把临时聊天目录或构建目录当作正式运行位置。部署范围包含已有快捷方式时，更新后仅在其存在时核验目标和工作目录，不因缺失而补建。
 - `verification\baseline-0.2.0\` 保存原发行记录；其中的旧绝对路径属于历史信息。新验证使用新的文件，不覆盖基线记录。
@@ -35,21 +35,23 @@
 
 ## 源码结构
 
-- `source\app.py`：Tkinter 主界面、锁屏窗口、事件循环和命令行入口。
-- `source\core.py`：时间窗口、临时口令生成与校验、错误等待、状态持久化；保持独立于界面与 Windows 操作。
-- `source\platform_windows.py`：托盘、显示器定位、键盘钩子、单实例通信和登录自启动。
-- `source\checks.py`：EXE 可调用的隔离自检。
-- `source\tests\test_policy.py`：策略单元测试。
-- `source\tests\ui_integration.py`：Windows 与图形集成测试。
-- `source\build.ps1`：固定依赖版本的 PyInstaller 构建脚本。
-- `source\README.md`：随软件交付的使用说明；相关行为改变时同步更新。
+根目录保留项目规范、文档、验证归档和发行记录。应用、测试、维护脚本及第三方许可放在 development/ 下。历史版本标签内的 source/ 路径保持原样。
+
+- `development\src\app.py`：Tkinter 主界面、锁屏窗口、事件循环和命令行入口。
+- `development\src\core.py`：时间窗口、临时口令生成与校验、错误等待、状态持久化；保持独立于界面与 Windows 操作。
+- `development\src\platform_windows.py`：托盘、显示器定位、键盘钩子、单实例通信和登录自启动。
+- `development\src\checks.py`：EXE 可调用的隔离自检。
+- `development\src\tests\test_policy.py`：策略单元测试。
+- `development\src\tests\ui_integration.py`：Windows 与图形集成测试。
+- `development\src\build.ps1`：固定依赖版本的 PyInstaller 构建脚本。
+- `development\src\README.md`：随软件交付的使用说明；相关行为改变时同步更新。
 
 ## 修改与运行约定
 
 - 优先修复用户提出的具体问题，保持现有结构，避免无关重构或额外功能。
 - 保护当前行为：跨午夜按同一限制时段处理；成功解锁后本时段不再锁屏，重启不取消放行，下一时段恢复限制；错误口令等待保留。不要根据旧配置中的 `emergency_minutes` 等兼容字段恢复已废弃的 15 分钟后重锁行为。改变这些语义时明确说明。
 - 保存计划直接启用。锁屏时生成 64 位临时口令，逐字对齐，错误只变色，不支持复制粘贴。手动换一组时清空输入，不重置错误等待。一键停用保留其他设置和放行/错误记录。写入失败保留原已保存状态，不能为通过测试绕过核验或清空用户数据。
-- 测试使用临时目录、模拟时钟或显式 `--data-dir`。调试时不要直接运行使用默认正式数据目录的 `python source\app.py`。
+- 测试使用临时目录、模拟时钟或显式 `--data-dir`。调试时不要直接运行使用默认正式数据目录的 `python development\src\app.py`。
 - 正式配置中的口令明文、摘要、盐、DPAPI 数据、设置和状态不复制进项目、不写入日志或版本控制。当前界面会明文显示口令，维护截图和录屏只使用隔离数据，不把真实口令带入截图、测试报告或发布包。
 - 初始化和普通隔离测试不启用真实定时限制、不注册真实登录启动项、不结束已运行的正式进程。涉及这些操作时，按用户当前授权的维护范围执行。
 - 保持离线运行和既有许可证交付。GitHub 联网仅用于维护工具，不能把 GitHub 凭据、在线验证或自动更新依赖引入应用运行流程。依赖变更同步记录版本和第三方声明。
@@ -70,7 +72,7 @@
 在项目根目录执行策略测试，无需第三方包：
 
 ```powershell
-python -B -m unittest discover -s source\tests -p test_policy.py -v
+python -B -m unittest discover -s development\src\tests -p test_policy.py -v
 ```
 
 需要运行界面时，先按上节落实独立测试环境或本次前台验收同意，再创建项目虚拟环境并安装与当前构建脚本一致的运行依赖：
@@ -78,27 +80,27 @@ python -B -m unittest discover -s source\tests -p test_policy.py -v
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install pystray==0.19.5 Pillow==11.3.0 tkTimePicker==2.0.2
-.\.venv\Scripts\python.exe source\app.py --data-dir .\test-data\manual
+.\.venv\Scripts\python.exe development\src\app.py --data-dir .\development\test-data\manual
 ```
 
-`test-data\manual` 会保留本次调试设置，重复使用前核对其限制开关。需要干净测试时使用新的独立子目录。
+`development\test-data\manual` 会保留本次调试设置，重复使用前核对其限制开关。需要干净测试时使用新的独立子目录。
 
 图形集成测试使用临时数据和模拟时钟，会创建真实窗口与托盘、切换页面、置顶或抢焦点，并安装/卸载测试键盘钩子。它不对真实桌面开启按键拦截、不登记登录启动项，但仍会打扰当前桌面；只在需要验证界面或 Windows 集成，且满足上节桌面隔离或本次前台验收同意条件时运行：
 
 ```powershell
-.\.venv\Scripts\python.exe source\tests\ui_integration.py
+.\.venv\Scripts\python.exe development\src\tests\ui_integration.py
 ```
 
-该测试会在项目根目录产生截图和 `ui-verification.json`。检查结果时同时查看实际界面或截图，不能仅以进程启动作为功能通过依据。
+该测试会在 development/verification/typing-ui/ 产生截图和 `ui-verification.json`。检查结果时同时查看实际界面或截图，不能仅以进程启动作为功能通过依据。
 
 构建和对新构建进行自检：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\source\build.ps1
-& .\source\dist\SleepGate.exe --diagnose .\verification\new-build-diagnose.json
+powershell -NoProfile -ExecutionPolicy Bypass -File .\development\src\build.ps1
+& .\development\src\dist\SleepGate.exe --diagnose .\verification\new-build-diagnose.json
 ```
 
-构建脚本使用独立的 `source\.build-venv`，固定 PyInstaller 6.17.0、pystray 0.19.5、Pillow 11.3.0、tkTimePicker 2.0.2；构建不会自动部署到 F 盘。
+构建脚本使用独立的 `development\src\.build-venv`，固定 PyInstaller 6.17.0、pystray 0.19.5、Pillow 11.3.0、tkTimePicker 2.0.2；构建不会自动部署到 F 盘。
 
 ## 状态维护
 
@@ -117,7 +119,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\source\build.ps1
 
 - 应用行为修改正式交付时更新版本，保证源码版本、标签、EXE 自检、发行清单与 Release 对应。纯文档或维护流程修改不增加应用版本、不重新构建或部署 EXE。
 - 正式发版为通过验证的应用源码提交添加 `vX.Y.Z` 附注标签。已发布标签及同名资产不得改写；修订使用新版本号。
-- EXE 和发布压缩包只放 GitHub Releases，使用 `scripts/release.ps1` 打包和发布。包内保留对应版本说明、完整许可证和 SHA256 清单；日常发布完成本地包校验、自检及上传后发布状态、附件名称和大小核对即可，**不默认下载发布包，也不重复自检下载包**。完整下载回验仅在用户明确要求，或定位具体发布异常确有需要时使用 `-VerifyDownload`；不因常规更新、修改发布工具或清理旧备份自动追加此步骤。完整命令见根目录 `README.md`。
+- EXE 和发布压缩包只放 GitHub Releases，使用 `development/scripts/release.ps1` 打包和发布。包内保留对应版本说明、完整许可证和 SHA256 清单；日常发布完成本地包校验、自检及上传后发布状态、附件名称和大小核对即可，**不默认下载发布包，也不重复自检下载包**。完整下载回验仅在用户明确要求，或定位具体发布异常确有需要时使用 `-VerifyDownload`；不因常规更新、修改发布工具或清理旧备份自动追加此步骤。完整命令见根目录 `README.md`。
 - **每次更新应用版本，必须完成本地正式部署。** 默认交付范围包含必要验证、构建与 EXE 自检、保留可回滚旧版、更新 `F:\Program Files\SleepGate` 中的正式 EXE 及受影响交付文件、必要的维护重启、安装验收，以及验收成功后的既定保留清理；不得仅修改源码、推送 GitHub 或生成构建产物便宣称版本更新完成，也不得自行在计划中排除本地部署。此项属于用户已明确授权的常规维护流程，无需每次再询问是否部署。
 - **每次更新或部署完成后，不在桌面安装、创建、重建或恢复 SleepGate 快捷方式。** 已有桌面快捷方式仅在存在时核验目标和工作目录；缺失时保持缺失，不补建，也不将其缺失视为更新验收失败。
 - 只有用户在当次任务中明确要求“仅源码／草稿／暂不部署”时才暂缓本地部署；纯文档或维护规则修改不增加应用版本、不触发应用重建部署。GitHub Release 发布仍按既定发版流程执行，不能用 Release 或构建目录代替本地安装。
@@ -128,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\source\build.ps1
 ## 本地备份：常规只保留两个旧版
 
 - **常规保留量为“当前安装版＋最近两个不同的已验收旧版”。** 当前版不占旧备份名额，同版本重复备份不占名额，版本按实际 EXE/源码哈希核实，不能只看目录名中的 `before-版本号`。
-- 每次正式部署并验收成功后，主动执行 `scripts/retention.ps1` 预览；确认源码历史已同步、远端恢复与发布状态核对通过、安装验收匹配且清理目标在登记目录内后，执行 `-Apply`，将已登记的常规旧备份清理到上述保留量，不等用户再次提醒。发布证据接受日常附件核对或历史下载回验记录，不强制为清理重新下载发布包。新版本尚未验收时不提前删旧版。
+- 每次正式部署并验收成功后，主动执行 `development/scripts/retention.ps1` 预览；确认源码历史已同步、远端恢复与发布状态核对通过、安装验收匹配且清理目标在登记目录内后，执行 `-Apply`，将已登记的常规旧备份清理到上述保留量，不等用户再次提醒。发布证据接受日常附件核对或历史下载回验记录，不强制为清理重新下载发布包。新版本尚未验收时不提前删旧版。
 - 里程碑不额外增加常规回滚备份数量。`releases/` 下的发布 ZIP 单独沿用“当前版＋最近两版＋`X.Y.0`/显式里程碑”的归档规则；GitHub 历史 Releases 长期保留，不随本地清理删除。
 - 不再为每次修改永久复制完整源码目录，旧源码从 Git 标签恢复；已入 Git 的重复源码快照按清理脚本处理。保留原始验证记录和初始化基线。
 - 未识别版本、哈希不符或含未知文件的目录不冒充正常旧版，也不擅自删除；作为待核实资料单独登记并在回复中说明，不能隐瞒常规两版之外的例外。此类资料的去留按用户后续要求处理。
@@ -137,6 +139,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\source\build.ps1
 ## 按改动选择验证与汇报
 
 - 策略或持久化修改：运行策略测试，检查跨午夜、重启、错误等待和写入失败；界面或 Windows 集成修改：按“不打扰用户桌面的验证规则”安排图形测试并查看实际画面或截图。仅隔离数据不算桌面隔离；无法无打扰执行且未取得本次前台操作同意时，明确记录相关图形验收待做。
-- 发布/保留工具修改：运行 `python -B -m unittest discover -s scripts/tests -p test_versioning.py -v`；涉及 Windows 脚本时使用 Windows PowerShell 5.1 验证，中文脚本采用兼容的 UTF-8 BOM 编码。
+- 发布/保留工具修改：运行 `python -B -m unittest discover -s development/scripts/tests -p test_versioning.py -v`；涉及 Windows 脚本时使用 Windows PowerShell 5.1 验证，中文脚本采用兼容的 UTF-8 BOM 编码。
 - 仅文档或 Agent 规范修改：检查差异、引用路径、命令及 `git diff --check`；现有文件含 Windows CRLF 时使用 `git -c core.whitespace=cr-at-eol diff --check`，不为此批量重写原源码换行。无需启动应用、跑图形测试或重新打包。发布及清理仍须满足各自验收条件。
 - 最终回复交代实际修改、实际验证、本地提交及 GitHub 同步结果、是否构建/发布/部署/清理，以及未解决事项。旧记录中的通过结果不得当作本轮新实测。

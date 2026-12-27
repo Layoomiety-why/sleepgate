@@ -2,9 +2,20 @@
 
 [私有仓库](https://github.com/Layoomiety-why/sleepgate) · [GitHub Releases](https://github.com/Layoomiety-why/sleepgate/releases) · [17 个已验证版本](docs/RELEASES.md)
 
-离线 Windows 早睡自律工具。应用说明见 [source/README.md](source/README.md)，许可证见 [LICENSE](LICENSE)。
+离线 Windows 早睡自律工具。应用说明见 [development/src/README.md](development/src/README.md)，许可证见 [LICENSE](LICENSE)。
 
-本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发、发布及 F 盘安装版本为 **0.8.0**。保存计划即可启用，锁屏时逐字输入上方的 64 位随机口令，支持随时换一组。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
+本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发、发布及 F 盘安装版本为 **0.8.1**。保存计划即可启用，锁屏时逐字输入上方的 64 位随机口令，支持随时换一组。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
+
+## 目录布局
+
+根目录保留 AGENTS.md、README.md、LICENSE 和项目状态。开发工作集中在 development/。
+
+- development/src/ 存放应用源码、资源、构建入口和 tests/。
+- development/scripts/ 存放版本管理、发布和备份工具及其测试。
+- development/licenses/ 存放发行包需要的第三方许可证。
+- docs/、releases/ 和 verification/ 分别存放项目文档、本地发行包和验收归档。
+
+正式程序从 F:\Program Files\SleepGate 启动。运行数据仍保存在 %LOCALAPPDATA%\SleepGate。历史标签至 v0.8.1 使用 source/，后续版本按版本清单中的 source_path 定位。
 
 ## 查看和恢复历史源码
 
@@ -39,20 +50,20 @@ git push origin main
 已登记版本的本地打包及隔离自检：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Version 0.3.1
+powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 0.3.1
 ```
 
 输出在 `releases/v0.3.1/`：Windows ZIP 与对应 `.zip.sha256`。ZIP 包含 EXE、该版本说明、项目及第三方完整许可证、发行元数据和包内校验清单；源码从 Git 标签获取。
 
-首次需要 GitHub CLI 时执行 `python -B scripts/versioning.py bootstrap-gh`，工具从 GitHub CLI 官方发行下载，并检查官方 SHA256 清单，放在忽略目录 `.tools/`。工具优先复用现有 Git 凭据；没有可用登录时，用工具目录中的 `gh.exe auth login --hostname github.com --git-protocol https --web` 完成登录。随后执行 `python -B scripts/versioning.py connect` 创建个人账号下的私有 `sleepgate` 仓库。不会覆盖同名非空仓库。
+首次需要 GitHub CLI 时执行 `python -B development/scripts/versioning.py bootstrap-gh`，工具从 GitHub CLI 官方发行下载，并检查官方 SHA256 清单，放在忽略目录 `.tools/`。工具优先复用现有 Git 凭据；没有可用登录时，用工具目录中的 `gh.exe auth login --hostname github.com --git-protocol https --web` 完成登录。随后执行 `python -B development/scripts/versioning.py connect` 创建个人账号下的私有 `sleepgate` 仓库。不会覆盖同名非空仓库。
 
 新版本按以下顺序处理：
 
-1. 更新应用版本、源码、测试及应用说明；运行策略测试、必要的图形测试和固定依赖构建。生成原有格式的 `build-manifest.json`：包括版本、所有已跟踪源码及 `source/dist/SleepGate.exe` 的 SHA256，并包含源码与 EXE 内嵌模块对应检查成功的 `embedded_modules_match_source` 列表。
-2. 提交已验证的应用修改，然后登记版本，例如：`python -B scripts/versioning.py register --version 0.3.2 --manifest verification/<本次目录>/build-manifest.json --exe source/dist/SleepGate.exe`。登记会核对源码、EXE 和版本号，并给已提交的应用源码添加附注标签。
+1. 更新应用版本、源码、测试及应用说明；运行策略测试、必要的图形测试和固定依赖构建。生成原有格式的 `build-manifest.json`：包括版本、所有已跟踪源码及 `development/src/dist/SleepGate.exe` 的 SHA256，并包含源码与 EXE 内嵌模块对应检查成功的 `embedded_modules_match_source` 列表。
+2. 提交已验证的应用修改，然后登记版本，例如：`python -B development/scripts/versioning.py register --version 0.3.2 --manifest verification/<本次目录>/build-manifest.json --exe development/src/dist/SleepGate.exe`。登记会核对源码、EXE 和版本号，并给已提交的应用源码添加附注标签。
 3. 更新状态、提交新增的版本清单，然后执行 `git push origin main --follow-tags`。
-4. 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Version 0.3.2 -Publish`。发布入口使用已推送标签，完成本地包校验及隔离 EXE 自检，创建草稿、上传两个资产，核对附件名称、大小和发布状态；最大版本标记为最新。日常发布不下载发布包、不重复自检下载包。
-5. 执行 `python -B scripts/versioning.py verify-remote`，从远端重新克隆并恢复核验全部标签和源码。
+4. 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 0.3.2 -Publish`。发布入口使用已推送标签，完成本地包校验及隔离 EXE 自检，创建草稿、上传两个资产，核对附件名称、大小和发布状态；最大版本标记为最新。日常发布不下载发布包、不重复自检下载包。
+5. 执行 `python -B development/scripts/versioning.py verify-remote`，从远端重新克隆并恢复核验全部标签和源码。
 
 登记、打包和上传均拒绝改写已发布版本。遇到本地包哈希冲突或远端附件名称、大小不符时应修复问题并使用新版本号；不强制覆盖标签或资产。
 
@@ -67,9 +78,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release.ps1 -Version
 部署完成后，传入该次通过的最终验收回执，绑定实际安装文件；操作只核对文件，不重启软件：
 
 ```powershell
-python -B scripts/versioning.py accept-installation --deployment verification/<本次目录>/final-integrity.json
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/retention.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/retention.ps1 -Apply
+python -B development/scripts/versioning.py accept-installation --deployment verification/<本次目录>/final-integrity.json
+powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/retention.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/retention.ps1 -Apply
 ```
 
 验收回执必须有 `passed=true`、`deployed=true` 和对应 `version`。脚本还核对当前安装 EXE 与交付源码、全部远端标签及已推送的干净工作区、各版本的发布状态和本地包自检回执；历史下载回验回执继续兼容，不要求每个版本都下载回验，也不为清理重新下载发布包。任一条件不满足就不启动清理。
@@ -81,10 +92,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/retention.ps1 -Apply
 ## 验证命令
 
 ```powershell
-python -B -m unittest discover -s source/tests -p test_policy.py -v
-.\.venv\Scripts\python.exe -B -m unittest discover -s source/tests -p test_app_headless.py -v
-python -B -m unittest discover -s scripts/tests -p test_versioning.py -v
-python -B scripts/versioning.py audit
+python -B -m unittest discover -s development/src/tests -p test_policy.py -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s development/src/tests -p test_app_headless.py -v
+python -B -m unittest discover -s development/scripts/tests -p test_versioning.py -v
+python -B development/scripts/versioning.py audit
 ```
 
 保留测试只使用临时目录，包括真实目录链接边界测试；不会修改正式配置、启动项或运行实例。完整 Windows/图形验证步骤保留在 [AGENTS.md](AGENTS.md)。
