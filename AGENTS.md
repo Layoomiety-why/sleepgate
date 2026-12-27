@@ -4,7 +4,7 @@
 
 本项目用于维护和优化用户自行开发的 Windows 软件“早睡锁 SleepGate”（口述名称 Sleep Gates）。它是离线的早睡自律工具：按计划全屏遮挡桌面，正确口令解除本次整个限制时段，下一次时段恢复限制；支持托盘、单实例唤起、快捷键保护和当前用户登录自启动。
 
-历史初始化基线为 **0.2.0**，不代表当前版本。当前开发版本以 `development/src/core.py` 的 `VERSION` 为准，已部署版本以正式 EXE 的哈希及对应发行清单核验；状态说明分别见 `docs/STATUS.md` 和本地 `PROJECT_STATUS.md`。具体优化范围以用户当次要求为准。
+历史初始化基线为 **0.2.0**，不代表当前版本。当前开发版本以 `development/rust/Cargo.toml` 的 package.version 为准，已部署版本以正式 EXE 的哈希及对应发行清单核验；状态说明分别见 `docs/STATUS.md` 和本地 `PROJECT_STATUS.md`。具体优化范围以用户当次要求为准。
 
 ## 表达与执行规范
 
@@ -19,7 +19,7 @@
 | 用途 | 位置 |
 | --- | --- |
 | 维护项目根目录 | `E:\01-doingnow\sleepgate` |
-| 开发源码 | 本项目的 `development\src\` |
+| 开发源码 | 本项目的 `development\rust\` |
 | 正式安装目录 | `F:\Program Files\SleepGate` |
 | 桌面快捷方式 | `C:\Users\wanghy\Desktop\SleepGate.exe - 快捷方式.lnk` |
 | 本机正式运行数据 | F:\ProgramData\SleepGate（%LOCALAPPDATA%\SleepGate 为指向此处的 NTFS 目录联接） |
@@ -27,7 +27,7 @@
 | 初始化核验回执 | `verification\initialization.json` |
 | 原版验证记录 | `verification\baseline-0.2.0\` |
 
-- 开发修改以本项目 `development\src\` 为准。它在 2026-12-10 从安装目录完整复制，初始化时 11 个文件的 SHA256 均与原发行清单一致。
+- 开发修改以本项目 `development\rust\` 为准。原 Python 0.8.1 源码位于 development/src/，仅用于对照与兼容验证。
 - 安装目录中的 `source\` 是随已部署版本交付的源码；开发变更不会自动更新正式 EXE。
 - 不把临时聊天目录或构建目录当作正式运行位置。部署范围包含已有快捷方式时，更新后仅在其存在时核验目标和工作目录，不因缺失而补建。
 - `verification\baseline-0.2.0\` 保存原发行记录；其中的旧绝对路径属于历史信息。新验证使用新的文件，不覆盖基线记录。
@@ -37,21 +37,17 @@
 
 根目录保留项目规范、文档、验证归档和发行记录。应用、测试、维护脚本及第三方许可放在 development/ 下。历史版本标签内的 source/ 路径保持原样。
 
-- `development\src\app.py`：Tkinter 主界面、锁屏窗口、事件循环和命令行入口。
-- `development\src\core.py`：时间窗口、临时口令生成与校验、错误等待、状态持久化；保持独立于界面与 Windows 操作。
-- `development\src\platform_windows.py`：托盘、显示器定位、键盘钩子、单实例通信和登录自启动。
-- `development\src\checks.py`：EXE 可调用的隔离自检。
-- `development\src\tests\test_policy.py`：策略单元测试。
-- `development\src\tests\ui_integration.py`：Windows 与图形集成测试。
-- `development\src\build.ps1`：固定依赖版本的 PyInstaller 构建脚本。
-- `development\src\README.md`：随软件交付的使用说明；相关行为改变时同步更新。
+- development/rust/src/main.rs 负责事件循环、命令行与应用生命周期。
+- policy.rs 管理时间、临时口令、错误等待和 JSON 持久化。checks.rs 提供隔离自检与单元测试。
+- ui.rs、theme.rs、overlay.rs 管理 Win32 界面、绘制与多屏锁屏。platform.rs 管理单实例、托盘、按键保护、自启动与显示器。
+- Cargo.toml、Cargo.lock、build.rs、build.ps1 管理版本、依赖和构建。行为变化同步更新同目录 README.md。
 
 ## 修改与运行约定
 
 - 优先修复用户提出的具体问题，保持现有结构，避免无关重构或额外功能。
 - 保护当前行为：跨午夜按同一限制时段处理；成功解锁后本时段不再锁屏，重启不取消放行，下一时段恢复限制；错误口令等待保留。不要根据旧配置中的 `emergency_minutes` 等兼容字段恢复已废弃的 15 分钟后重锁行为。改变这些语义时明确说明。
 - 保存计划直接启用。锁屏时生成 64 位临时口令，逐字对齐，错误只变色，不支持复制粘贴。手动换一组时清空输入，不重置错误等待。一键停用保留其他设置和放行/错误记录。写入失败保留原已保存状态，不能为通过测试绕过核验或清空用户数据。
-- 测试使用临时目录、模拟时钟或显式 `--data-dir`。调试时不要直接运行使用默认正式数据目录的 `python development\src\app.py`。
+- 测试使用临时目录、模拟时钟或显式 `--data-dir`。调试时不要直接运行使用默认正式数据目录的 `SleepGate.exe 或 cargo run`。
 - 正式配置中的口令明文、摘要、盐、DPAPI 数据、设置和状态不复制进项目、不写入日志或版本控制。当前界面会明文显示口令，维护截图和录屏只使用隔离数据，不把真实口令带入截图、测试报告或发布包。
 - 初始化和普通隔离测试不启用真实定时限制、不注册真实登录启动项、不结束已运行的正式进程。涉及这些操作时，按用户当前授权的维护范围执行。
 - 保持离线运行和既有许可证交付。GitHub 联网仅用于维护工具，不能把 GitHub 凭据、在线验证或自动更新依赖引入应用运行流程。依赖变更同步记录版本和第三方声明。
@@ -69,38 +65,9 @@
 
 ## 开发与验证命令
 
-在项目根目录执行策略测试，无需第三方包：
+在项目根目录按 README.md 操作。Windows PowerShell 5.1 运行 development/rust/build.ps1 执行锁定依赖的 Rust 测试、构建和复制。输出 development/rust/dist/SleepGate.exe。单独验证策略可在 development/rust 运行 cargo test --locked，使用 GNU Rust 和自带链接组件。
 
-```powershell
-python -B -m unittest discover -s development\src\tests -p test_policy.py -v
-```
-
-需要运行界面时，先按上节落实独立测试环境或本次前台验收同意，再创建项目虚拟环境并安装与当前构建脚本一致的运行依赖：
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install pystray==0.19.5 Pillow==11.3.0 tkTimePicker==2.0.2
-.\.venv\Scripts\python.exe development\src\app.py --data-dir .\development\test-data\manual
-```
-
-`development\test-data\manual` 会保留本次调试设置，重复使用前核对其限制开关。需要干净测试时使用新的独立子目录。
-
-图形集成测试使用临时数据和模拟时钟，会创建真实窗口与托盘、切换页面、置顶或抢焦点，并安装/卸载测试键盘钩子。它不对真实桌面开启按键拦截、不登记登录启动项，但仍会打扰当前桌面；只在需要验证界面或 Windows 集成，且满足上节桌面隔离或本次前台验收同意条件时运行：
-
-```powershell
-.\.venv\Scripts\python.exe development\src\tests\ui_integration.py
-```
-
-该测试会在 development/verification/typing-ui/ 产生截图和 `ui-verification.json`。检查结果时同时查看实际界面或截图，不能仅以进程启动作为功能通过依据。
-
-构建和对新构建进行自检：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\development\src\build.ps1
-& .\development\src\dist\SleepGate.exe --diagnose .\verification\new-build-diagnose.json
-```
-
-构建脚本使用独立的 `development\src\.build-venv`，固定 PyInstaller 6.17.0、pystray 0.19.5、Pillow 11.3.0、tkTimePicker 2.0.2；构建不会自动部署到 F 盘。
+隔离自检用 --diagnose 加报告路径。图形测试使用独立测试桌面与 --data-dir 临时目录，禁止指向正式数据路径及其联接。运行前遵守上节规则。测试模式仍会显示真实窗口，不注册托盘、登录启动或快捷键保护，不能据此宣称真实托盘已经验收。
 
 ## 状态维护
 

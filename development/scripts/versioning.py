@@ -20,7 +20,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'development/src'
+SOURCE = 'development/rust'
 LICENSES = 'development/licenses'
 EVIDENCE = ROOT / 'verification/version-management'
 SHANGHAI = timezone(timedelta(hours=8))
@@ -197,8 +197,12 @@ def package(version, exe_path=None):
         for name in ('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'):
             (staging / name).write_bytes(git('show', f"v{version}:{entry.get('source_path', 'source')}/{name}", binary=True))
         # Copy only committed license texts, never untracked files in a local directory.
-        for name in git('ls-tree', '-r', '--name-only', 'HEAD', LICENSES).splitlines():
-            target = staging / 'licenses' / Path(name).relative_to(LICENSES)
+        native = entry.get('source_path') == SOURCE
+        license_dir = LICENSES + '/native' if native else LICENSES
+        for name in git('ls-tree', '-r', '--name-only', 'HEAD', license_dir).splitlines():
+            if not native and name.startswith(LICENSES + '/native/'):
+                continue
+            target = staging / 'licenses' / Path(name).relative_to(license_dir)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(git('show', 'HEAD:' + name, binary=True))
         if version_key(version) < (0, 3, 0):
@@ -641,6 +645,32 @@ def retention(apply=False, milestones=()):
         print(f'Cleaned {len(removed)} verified directories; unknown data preserved', flush=True)
 
 
+def verify_build_inputs(source, embedded):
+    inputs = {'Cargo.toml', 'Cargo.lock', 'build.rs', 'app.rc', 'app.manifest', 'icon.ico'}
+    inputs.update(k for k in source if k.endswith('.rs'))
+    digest = hashlib.sha256(''.join(f'{source[k]}  {k}\n' for k in sorted(inputs)).encode()).hexdigest()
+    if digest != embedded:
+        raise RuntimeError('Embedded Cargo input hash mismatch')
+
+
+def build_manifest(exe_path, output):
+    exe = Path(exe_path).resolve()
+    if exe != ROOT / SOURCE / 'dist/SleepGate.exe':
+        raise RuntimeError('Expected the native build output')
+    before = sha(exe)
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / 'diagnose.json'
+        run([exe, '--diagnose', path], timeout=90)
+        report = read_json(path)
+    if not report['passed'] or before != sha(exe):
+        raise RuntimeError('Executable validation failed')
+    files = {name: sha(ROOT / name) for name in git('ls-files', SOURCE).splitlines()}
+    verify_build_inputs({k[len(SOURCE)+1:]: digest for k, digest in files.items()}, report['build_input_sha256'])
+    files[SOURCE + '/dist/SleepGate.exe'] = before
+    write_json(output, dict(report, sha256=files))
+    print(f"Verified native build {report['version']}: {len(report['checks'])} checks")
+
+
 def register(version, manifest_path, exe_path):
     """Register a future, already-built and validated release before tagging."""
     version_key(version)
@@ -650,8 +680,8 @@ def register(version, manifest_path, exe_path):
     if git('status', '--porcelain'):
         raise RuntimeError('Commit application changes before registering a release')
     manifest = read_json(manifest_path)
-    if manifest['version'] != version or not manifest.get('embedded_modules_match_source'):
-        raise RuntimeError('A verified source/embedded-module build manifest is required')
+    if manifest['version'] != version:
+        raise RuntimeError('Build version mismatch')
     hashes = manifest['sha256']
     prefix = SOURCE + '/'
     source = {k[len(prefix):]: v for k, v in hashes.items()
@@ -666,9 +696,12 @@ def register(version, manifest_path, exe_path):
             raise RuntimeError('Commit source differs from validated source')
     if sha(exe_path) != hashes[prefix + 'dist/SleepGate.exe']:
         raise RuntimeError('Executable changed since build validation')
-    core = (ROOT / SOURCE / 'core.py').read_text(encoding='utf-8-sig')
-    if not re.search(r"^VERSION\s*=\s*['\"]" + re.escape(version) + r"['\"]", core, re.M):
-        raise RuntimeError('Application VERSION does not match requested release')
+    if not manifest.get('passed') or not manifest.get('checks'):
+        raise RuntimeError('Missing native self-check results')
+    verify_build_inputs(source, manifest['build_input_sha256'])
+    cargo = (ROOT / SOURCE / 'Cargo.toml').read_text(encoding='utf-8-sig')
+    if not re.search(r'^version\s*=\s*"' + re.escape(version) + r'"$', cargo, re.M):
+        raise RuntimeError('Cargo version mismatch')
     entry = {'version': version, 'git_commit': git('rev-parse', 'HEAD'), 'source_path': SOURCE, 'source_sha256': source,
              'exe_sha256': sha(exe_path), 'historical_import': False}
     entries.append(entry)
@@ -698,6 +731,9 @@ def main():
     retention_parser = sub.add_parser('retention')
     retention_parser.add_argument('--apply', action='store_true')
     retention_parser.add_argument('--milestone', action='append', default=[])
+    build = sub.add_parser('build-manifest')
+    build.add_argument('--exe', required=True)
+    build.add_argument('--output', required=True)
     registration = sub.add_parser('register')
     registration.add_argument('--version', required=True)
     registration.add_argument('--manifest', required=True)
@@ -713,6 +749,8 @@ def main():
         print(json.dumps(audit_history()))
     elif args.command == 'accept-installation':
         accept_installation(args.deployment)
+    elif args.command == 'build-manifest':
+        build_manifest(args.exe, args.output)
     elif args.command == 'register':
         register(args.version, args.manifest, args.exe)
     elif args.command == 'release':

@@ -16,6 +16,17 @@ v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
 
+class NativeBuildTests(unittest.TestCase):
+    def test_input_digest_matches_cargo_and_detects_change(self):
+        keys = ['Cargo.lock', 'Cargo.toml', 'app.manifest', 'app.rc', 'build.rs', 'icon.ico', 'src/main.rs']
+        inputs = dict.fromkeys(keys, '1' * 64)
+        expected = hashlib.sha256(''.join('1' * 64 + '  ' + name + '\n' for name in keys).encode()).hexdigest()
+        v.verify_build_inputs(inputs, expected)
+        inputs['src/main.rs'] = '0' * 64
+        with self.assertRaises(RuntimeError):
+            v.verify_build_inputs(inputs, expected)
+
+
 class RetentionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='sleepgate-retention-test-')

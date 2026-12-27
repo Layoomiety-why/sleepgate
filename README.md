@@ -1,16 +1,16 @@
 # 早睡锁 SleepGate
 
-[私有仓库](https://github.com/Layoomiety-why/sleepgate) · [GitHub Releases](https://github.com/Layoomiety-why/sleepgate/releases) · [17 个已验证版本](docs/RELEASES.md)
+[私有仓库](https://github.com/Layoomiety-why/sleepgate) · [GitHub Releases](https://github.com/Layoomiety-why/sleepgate/releases) · [历史发行记录](docs/RELEASES.md)
 
-离线 Windows 早睡自律工具。应用说明见 [development/src/README.md](development/src/README.md)，许可证见 [LICENSE](LICENSE)。
+离线 Windows 早睡自律工具。应用说明见 [development/rust/README.md](development/rust/README.md)，许可证见 [LICENSE](LICENSE)。
 
-本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发、发布及 F 盘安装版本为 **0.8.1**。保存计划即可启用，锁屏时逐字输入上方的 64 位随机口令，支持随时换一组。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
+本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发版本为 **1.0.0**，使用 Rust 和原生 Win32 GUI，安装与发布进度见 docs/STATUS.md。保存计划即可启用，锁屏时逐字输入上方的 64 位随机口令，支持随时换一组。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
 
 ## 目录布局
 
 根目录保留 AGENTS.md、README.md、LICENSE 和项目状态。开发工作集中在 development/。
 
-- development/src/ 存放应用源码、资源、构建入口和 tests/。
+- development/rust/ 为正式 Cargo 工程，src/ 内为应用模块。development/src/ 保留 Python 0.8.1 作为兼容对照。
 - development/scripts/ 存放版本管理、发布和备份工具及其测试。
 - development/licenses/ 存放发行包需要的第三方许可证。
 - docs/、releases/ 和 verification/ 分别存放项目文档、本地发行包和验收归档。
@@ -57,13 +57,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.
 
 首次需要 GitHub CLI 时执行 `python -B development/scripts/versioning.py bootstrap-gh`，工具从 GitHub CLI 官方发行下载，并检查官方 SHA256 清单，放在忽略目录 `.tools/`。工具优先复用现有 Git 凭据；没有可用登录时，用工具目录中的 `gh.exe auth login --hostname github.com --git-protocol https --web` 完成登录。随后执行 `python -B development/scripts/versioning.py connect` 创建个人账号下的私有 `sleepgate` 仓库。不会覆盖同名非空仓库。
 
-新版本按以下顺序处理：
+## 原生版构建与登记
 
-1. 更新应用版本、源码、测试及应用说明；运行策略测试、必要的图形测试和固定依赖构建。生成原有格式的 `build-manifest.json`：包括版本、所有已跟踪源码及 `development/src/dist/SleepGate.exe` 的 SHA256，并包含源码与 EXE 内嵌模块对应检查成功的 `embedded_modules_match_source` 列表。
-2. 提交已验证的应用修改，然后登记版本，例如：`python -B development/scripts/versioning.py register --version 0.3.2 --manifest verification/<本次目录>/build-manifest.json --exe development/src/dist/SleepGate.exe`。登记会核对源码、EXE 和版本号，并给已提交的应用源码添加附注标签。
-3. 更新状态、提交新增的版本清单，然后执行 `git push origin main --follow-tags`。
-4. 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 0.3.2 -Publish`。发布入口使用已推送标签，完成本地包校验及隔离 EXE 自检，创建草稿、上传两个资产，核对附件名称、大小和发布状态；最大版本标记为最新。日常发布不下载发布包、不重复自检下载包。
-5. 执行 `python -B development/scripts/versioning.py verify-remote`，从远端重新克隆并恢复核验全部标签和源码。
+使用 Rust 1.101.0 x86_64-pc-windows-gnu 和 MinGW windres。build.ps1 优先使用项目 .tools 下的工具链，临时启用 Rust 自带的链接组件。以下命令在根目录执行。构建不自动部署。先审阅并暂存本次源码，再执行 build-manifest，确保新文件纳入检查。
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File development/rust/build.ps1
+    python -B development/scripts/versioning.py build-manifest --exe development/rust/dist/SleepGate.exe --output verification/native-1.0.0/build-manifest.json
+
+清单命令运行隔离 EXE 自检，比对编译期嵌入的源码、资源及依赖清单摘要。以下是 1.0.0 的首次登记示例，后续使用新版本及独立的验证目录。先提交验证过的源码，再登记、提交 docs/versions.json、推送 main 和对应附注标签，最后发布并核验远端恢复。
+
+    python -B development/scripts/versioning.py register --version 1.0.0 --manifest verification/native-1.0.0/build-manifest.json --exe development/rust/dist/SleepGate.exe
+    powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 1.0.0 -Publish
+    python -B development/scripts/versioning.py verify-remote
 
 登记、打包和上传均拒绝改写已发布版本。遇到本地包哈希冲突或远端附件名称、大小不符时应修复问题并使用新版本号；不强制覆盖标签或资产。
 
@@ -92,6 +97,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/retentio
 ## 验证命令
 
 ```powershell
+# 下面两项仅验证旧版对照实现
 python -B -m unittest discover -s development/src/tests -p test_policy.py -v
 .\.venv\Scripts\python.exe -B -m unittest discover -s development/src/tests -p test_app_headless.py -v
 python -B -m unittest discover -s development/scripts/tests -p test_versioning.py -v
