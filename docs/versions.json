@@ -563,6 +563,32 @@
       },
       "exe_sha256": "a70ade80819a35e54d79e843e90983e151df673b99e19fb1286bd42e3c62dbca",
       "historical_import": false
+    },
+    {
+      "version": "1.0.2",
+      "git_commit": "524d592d1e003ac69061307d7b8f6177ae38ef14",
+      "source_path": "development/rust",
+      "source_sha256": {
+        "Cargo.lock": "eeed99370b9c6a4bfe198ecee89ca027a440e3275edc949a7ffefd4ba953584d",
+        "Cargo.toml": "77b9e4b5a55940f4536a452a8219e899b55f165b2a5fcd29681060d666e740e8",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "README.md": "d9764d95b5655e1e8b64d6f90bb5fd897006d9c96014882d61edb79823edcb61",
+        "THIRD_PARTY_NOTICES.txt": "85b339a70f8b284a5a9589129c1fbf1272694d783612da0c64860abd0537708c",
+        "app.manifest": "3efcef73dbefa301798af3d6948bb0c4eba8ab559ae2faf884012a55d298ad94",
+        "app.rc": "4eb9a82ce39449de2e6a089582c70da963118ff1f9f044db591e78826e0d183e",
+        "build.ps1": "928208d809b4d3237bd8ab37624984edf2c95a21e62273c79a4602fd719fb832",
+        "build.rs": "bc9711ff46e5bfe6bdfba191bda5b63352075c44e006ca181e8d5ea71a9a9fa1",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "src/checks.rs": "0368e44aa1cf4a986676e1ba275107a1cf89f3752d24c8bbec001aefda2b2e50",
+        "src/main.rs": "e215bad56c481eca853d59bf2439894dc5a7f9a9fe72927f233436873593dbf4",
+        "src/overlay.rs": "83ba14ac5862c9d0513781b2733777b3edeb511eb31cb1efb29b89fbe9130785",
+        "src/platform.rs": "14fb78030ffec85e941c0b444ad8306a2ff715e0ef51897f6ca698d1fe36a564",
+        "src/policy.rs": "d4966a9b3440be4555cd776ad9a8cc0e8ca0649815dcc75618ae5293557d6887",
+        "src/theme.rs": "5a6b0e4b804229ab91601201037fe21002bb7d13dea0a0dd3f6b1602f1fcde1f",
+        "src/ui.rs": "f76fd374c5964eb38a10480d35fce7a5cb46daee2e78554e2c729805d35107fc"
+      },
+      "exe_sha256": "e84412076b9e7f63b17ec133b6dcca16ddda74f2a7539ca1533c831b939a68eb",
+      "historical_import": false
     }
   ]
 }
