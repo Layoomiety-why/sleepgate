@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod about;
 mod checks;
 mod overlay;
 mod platform;
@@ -301,8 +302,8 @@ impl App {
             let field = GetWindowLongPtrW(owner, GWLP_USERDATA) as i32;
             if field == 7 {
                 match id {
-                    71..=73 => about_page(owner, id),
-                    100 | 2 => self.dismiss(),
+                    71..=73 => about::page(owner, id),
+                    100 | 2 | 76 => self.dismiss(),
                     _ => {}
                 }
                 return Ok(());
@@ -383,7 +384,7 @@ impl App {
             }
             19 if self.screens.is_empty() => self.open(true)?,
             7 if self.popup.is_null() && self.screens.is_empty() => {
-                self.popup = about(h)?;
+                self.popup = about::open(h)?;
             }
             80 | 81 if self.screens.contains(&owner) => {
                 if self.preview && self.e.blocked(t, now.timestamp_millis() as f64 / 1000.)? {
@@ -473,6 +474,13 @@ impl App {
                 Ok(())
             } else if m.message == ACTION {
                 self.action(m.hwnd, m.wParam, m.lParam)
+            } else if !self.popup.is_null()
+                && parent == self.popup
+                && GetWindowLongPtrW(parent, GWLP_USERDATA) == 7
+                && m.message == WM_MOUSEWHEEL
+            {
+                about::wheel(parent, m.wParam);
+                Ok(())
             } else if !self.popup.is_null()
                 && parent == self.popup
                 && GetWindowLongPtrW(parent, GWLP_USERDATA) == 7
@@ -574,6 +582,7 @@ unsafe fn start() -> Result<()> {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     for (name, callback) in [
         ("SleepGateNative", proc as WindowProc),
+        ("SleepGateAbout", about::procedure as WindowProc),
         ("SleepGateOverlay", lock_proc as WindowProc),
     ] {
         let class_name = w(name);

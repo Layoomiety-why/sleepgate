@@ -258,35 +258,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
             bg = DARK;
             fg = MINT;
         }
-        19 | 73 => fg = GREEN,
-        70 => {
-            rect(dc, 0, 0, a, b, 0, WHITE);
-            let d = b / 4;
-            moon(dc, (a - d) / 2, b / 9, d, GREEN, WHITE);
-            for (y, label, height, color) in [
-                (42, "SleepGate", 11, INK),
-                (
-                    60,
-                    concat!("早睡锁   v", env!("CARGO_PKG_VERSION")),
-                    6,
-                    MUTED,
-                ),
-                (79, "到了时间，就好好休息。", 6, MUTED),
-            ] {
-                let area = RECT {
-                    top: b * y / 100,
-                    bottom: b * (y + 16) / 100,
-                    ..r
-                };
-                say(dc, area, label, b * height / 100, y == 42, color, DT_CENTER);
-            }
-            return;
-        }
-        71 | 72 => align = 0,
-        75 => {
-            fg = MUTED;
-            size = scale(13);
-        }
+        19 => fg = GREEN,
         44..=48 => {
             let selected = selection(parent) == id;
             bg = if selected { GREEN } else { BG };
@@ -344,15 +316,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
         );
         say(dc, r, "›", scale(21), false, fg, DT_RIGHT);
     }
-    if matches!(id, 71 | 72) {
-        say(dc, r, "›", scale(18), false, MUTED, DT_RIGHT);
-        rect(dc, 0, b - 1, a, 1, 0, 0xe6eee9)
-    }
     if item.itemState & ODS_FOCUS != 0 && item.itemState & ODS_NOFOCUSRECT == 0 {
-        if matches!(id, 71..=73) {
-            rect(dc, 0, b - scale(2), a, scale(2), 0, GREEN);
-        } else {
-            DrawFocusRect(dc, &r);
-        }
+        DrawFocusRect(dc, &r);
     }
 }
