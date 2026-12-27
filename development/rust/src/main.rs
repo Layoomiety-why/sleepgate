@@ -92,7 +92,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
             theme::draw(&*(b as *const _));
             1
         }
-        WM_PAINT if !GetDlgItem(h, 1).is_null() && !GetDlgItem(h, 3).is_null() => {
+        WM_PAINT if !GetDlgItem(h, 1).is_null() && !GetDlgItem(h, 2).is_null() => {
             let mut ps = zeroed();
             let dc = BeginPaint(h, &mut ps);
             theme::backdrop(h, dc);
@@ -299,6 +299,14 @@ impl App {
         let id = (a & 65535) as i32;
         if owner == self.popup && !self.popup.is_null() {
             let field = GetWindowLongPtrW(owner, GWLP_USERDATA) as i32;
+            if field == 7 {
+                match id {
+                    71..=73 => about_page(owner, id),
+                    100 | 2 => self.dismiss(),
+                    _ => {}
+                }
+                return Ok(());
+            }
             match id {
                 61..=64 => {
                     let target = if id % 2 == 1 { 65 } else { 66 };
@@ -331,7 +339,7 @@ impl App {
             return Ok(());
         }
         match id {
-            1..=3 | 14 => {
+            1..=2 | 14 => {
                 page(h, if id == 14 { 2 } else { id });
                 if IsWindowVisible(h) == 0 {
                     self.show()
@@ -373,27 +381,9 @@ impl App {
                 summary(h, &self.e.cfg);
                 label(h, 6, "已保存并启用计划。")
             }
-            31 if self.screens.is_empty() => {
-                self.open(true)?;
-            }
-            32 => {
-                std::fs::create_dir_all(&self.e.dir).map_err(|e| e.to_string())?;
-                ShellExecuteW(
-                    h,
-                    w("open").as_ptr(),
-                    w(&self.e.dir.to_string_lossy()).as_ptr(),
-                    null(),
-                    null(),
-                    SW_SHOWNORMAL,
-                );
-            }
-            33..=35 => {
-                let answer = [
-                    "关闭窗口后仍会在托盘运行。可修改时段内可从托盘退出并停用计划。",
-                    "不会。锁屏只遮挡桌面，下载和计算仍会继续。",
-                    "本时段内不再锁屏，重启也有效。下一次计划自动恢复。",
-                ][(id - 33) as usize];
-                label(h, 36, if text(h, 36) == answer { "" } else { answer });
+            19 if self.screens.is_empty() => self.open(true)?,
+            7 if self.popup.is_null() && self.screens.is_empty() => {
+                self.popup = about(h)?;
             }
             80 | 81 if self.screens.contains(&owner) => {
                 if self.preview && self.e.blocked(t, now.timestamp_millis() as f64 / 1000.)? {
@@ -485,6 +475,19 @@ impl App {
                 self.action(m.hwnd, m.wParam, m.lParam)
             } else if !self.popup.is_null()
                 && parent == self.popup
+                && GetWindowLongPtrW(parent, GWLP_USERDATA) == 7
+                && m.message == WM_KEYDOWN
+                && matches!(m.wParam, 13 | 27)
+            {
+                let id = if m.wParam == 27 {
+                    100
+                } else {
+                    GetDlgCtrlID(m.hwnd)
+                };
+                self.action(parent, id as usize, 0)
+            } else if !self.popup.is_null()
+                && parent == self.popup
+                && GetWindowLongPtrW(parent, GWLP_USERDATA) != 7
                 && (m.message == WM_MOUSEWHEEL
                     || (m.message == WM_KEYDOWN && matches!(m.wParam, 13 | 27 | 38 | 40)))
             {
@@ -589,7 +592,9 @@ unsafe fn start() -> Result<()> {
     }
     let (h, warn) = setup(&e)?;
     // Override any launcher grouping before the first ShowWindow.
-    use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+    };
     let com = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
     window_app_id(h, Some(APP_ID));
     for kind in [ICON_BIG, ICON_SMALL] {

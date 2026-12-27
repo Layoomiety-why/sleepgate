@@ -60,7 +60,7 @@ pub unsafe fn text(h: HWND, id: i32) -> String {
 }
 
 pub unsafe fn current(h: HWND) -> i32 {
-    (1..=3)
+    (1..=2)
         .find(|&i| IsWindowEnabled(GetDlgItem(h, i)) == 0)
         .unwrap_or(1)
 }
@@ -105,7 +105,7 @@ pub unsafe fn page(h: HWND, p: i32) {
         };
         ShowWindow(b, if show { SW_SHOW } else { SW_HIDE });
     }
-    for id in 1..=3 {
+    for id in 1..=2 {
         EnableWindow(GetDlgItem(h, id), (id != p) as i32);
     }
     label(h, 6, "");
@@ -295,6 +295,103 @@ pub unsafe fn summary(h: HWND, cfg: &Value) {
         }
     }
 }
+const GUIDE: &str = "后台运行\n关闭主窗口后，早睡锁仍在托盘运行。\n\n锁屏期间\n只遮挡桌面，下载和计算会继续。\n\n临时解锁\n本次时段内不再锁屏，重启后仍有效。下一次计划自动恢复。\n\n修改计划\n截止后至本次计划结束前，不能修改计划、停用或退出。";
+
+pub unsafe fn about_page(popup: HWND, id: i32) {
+    let details = id != 73;
+    for i in 70..=75 {
+        ShowWindow(
+            GetDlgItem(popup, i),
+            if matches!(i, 73 | 74) == details {
+                SW_SHOW
+            } else {
+                SW_HIDE
+            },
+        );
+    }
+    let title = match id {
+        71 => "使用说明",
+        72 => "开源许可",
+        _ => "关于 SleepGate",
+    };
+    SetWindowTextW(popup, w(title).as_ptr());
+    if details {
+        let body = if id == 71 {
+            GUIDE.replace('\n', "\r\n")
+        } else {
+            include_str!("../LICENSE")
+                .split("\n\n")
+                .map(|paragraph| paragraph.lines().collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>()
+                .join("\r\n\r\n")
+        };
+        SetWindowTextW(GetDlgItem(popup, 74), w(&body).as_ptr());
+    }
+    SetFocus(GetDlgItem(popup, if details { 73 } else { 71 }));
+}
+
+pub unsafe fn about(h: HWND) -> Result<HWND> {
+    let mut r = zeroed();
+    GetWindowRect(h, &mut r);
+    let px = |x: i32| x * (r.right - r.left) / 1024;
+    let popup = window(
+        "SleepGateNative",
+        "关于 SleepGate",
+        WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+        WS_EX_DLGMODALFRAME,
+        (r.left + r.right - px(390)) / 2,
+        (r.top + r.bottom - px(480)) / 2,
+        px(390),
+        px(480),
+    );
+    if popup.is_null() {
+        return Err(error());
+    }
+    SetWindowLongPtrW(popup, GWLP_HWNDPARENT, h as _);
+    SetWindowLongPtrW(popup, GWLP_USERDATA, 7);
+    // Share the main window's edit font throughout the popup lifetime.
+    let face = SendMessageW(GetDlgItem(h, 24), WM_GETFONT, 0, 0) as HFONT;
+    for (id, title, x, y, width, height) in [
+        (70, "SleepGate", 0, 0, 376, 230),
+        (75, "完全离线 · 数据仅保存在本机", 0, 344, 376, 40),
+        (71, "使用说明", 30, 239, 316, 46),
+        (72, "开源许可", 30, 286, 316, 46),
+        (73, "‹  返回", 24, 353, 96, 40),
+        (74, "", 24, 18, 330, 326),
+    ] {
+        let (class, style) = match id {
+            70 | 75 => ("STATIC", 13),
+            74 => (
+                "EDIT",
+                WS_VSCROLL | WS_TABSTOP | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32,
+            ),
+            _ => ("BUTTON", BS_OWNERDRAW as u32 | WS_TABSTOP),
+        };
+        let item = control(
+            popup,
+            id,
+            class,
+            title,
+            style,
+            px(x),
+            px(y),
+            px(width),
+            px(height),
+            face,
+        );
+        if item.is_null() {
+            let message = error();
+            DestroyWindow(popup);
+            return Err(message);
+        }
+    }
+    EnableWindow(h, 0);
+    about_page(popup, 73);
+    ShowWindow(popup, SW_SHOW);
+    SetFocus(GetDlgItem(popup, 71));
+    Ok(popup)
+}
+
 pub unsafe fn picker(h: HWND, id: i32) -> Result<HWND> {
     let mut r = zeroed();
     GetWindowRect(h, &mut r);
@@ -383,7 +480,7 @@ pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
         return Err(error());
     }
     let add = |id, title: &str, x, y, a, b| {
-        let static_text = matches!(id,6|10..=12|15..=18|27|28|36|91);
+        let static_text = matches!(id,6|10..=12|15..=18|27|28|91);
         let style = if static_text {
             13
         } else {
@@ -406,7 +503,7 @@ pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
         }
         Ok(())
     };
-    for (i, title) in ["首页", "设置", "关于"].iter().enumerate() {
+    for (i, title) in ["首页", "设置"].iter().enumerate() {
         add(1 + i as i32, title, 285 + 68 * i as i32, 26, 66, 35)?
     }
     add(6, "", 501, 24, 466, 36)?;
@@ -459,19 +556,8 @@ pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
         42,
         24,
     )?;
-    add(31, "预览锁屏", 562, 303, 133, 40)?;
-    add(32, "数据目录", 810, 650, 122, 40)?;
-    for (i, t) in [
-        "关闭窗口后还会运行吗？",
-        "锁屏会影响后台任务吗？",
-        "解锁后还会再次锁屏吗？",
-    ]
-    .iter()
-    .enumerate()
-    {
-        add(33 + i as i32, t, 326, 414 + 55 * i as i32, 605, 48)?;
-    }
-    add(36, "", 327, 581, 603, 34)?;
+    add(19, "预览锁屏", 456, 625, 108, 40)?;
+    add(7, concat!("v", env!("CARGO_PKG_VERSION")), 26, 677, 114, 40)?;
     add(91, "", 24, 22, 380, 48)?;
     add(92, "知道了", 135, 90, 154, 40)?;
     page(h, 1);

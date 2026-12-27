@@ -132,17 +132,6 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
         let front = 630 - (x - 75i32).max(0) * 42 / 100 + (x - 75).min(0) / 5;
         rect(dc, x, front, 1, 669 - front, 0, 0x193a33);
     }
-    words(
-        39,
-        677,
-        180,
-        35,
-        concat!("v", env!("CARGO_PKG_VERSION")),
-        13,
-        false,
-        MINT,
-        0,
-    );
     rect(dc, 284, 74, 688, 631, 16, WHITE);
     let p = current(h);
     let rule = |y| rect(dc, 324, y, 608, 1, 0, 0xe6eee9);
@@ -159,12 +148,12 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
             rule(605);
         }
         2 => {
-            words(327, 103, 300, 45, "作息设置", 23, true, INK, 0);
+            words(327, 103, 300, 45, "作息设置", 25, true, INK, 0);
             for (x, s) in [(327, "每天开始"), (534, "结束时间"), (737, "修改截止")] {
-                words(x, 162, 176, 34, s, 13, false, MUTED, 0)
+                words(x, 162, 176, 34, s, 15, false, MUTED, 0)
             }
             rule(315);
-            words(327, 330, 300, 40, "提前提醒", 16, true, INK, 0);
+            words(327, 330, 300, 40, "提前提醒", 18, true, INK, 0);
             rect(dc, 324, 381, 608, 51, 14, BG);
             words(
                 327,
@@ -179,34 +168,7 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
             );
             rule(605);
         }
-        _ => {
-            hills(dc, 488, 113, WHITE);
-            words(324, 205, 608, 52, "SleepGate", 31, true, INK, DT_CENTER);
-            words(
-                324,
-                254,
-                608,
-                32,
-                "到了时间，就好好休息。",
-                13,
-                false,
-                MUTED,
-                DT_CENTER,
-            );
-            words(330, 369, 300, 41, "使用须知", 16, true, INK, 0);
-            rule(642);
-            words(
-                330,
-                650,
-                400,
-                40,
-                "离线运行    ·    免费    ·    MIT 许可",
-                14,
-                false,
-                MUTED,
-                0,
-            );
-        }
+        _ => unreachable!(),
     }
     RestoreDC(dc, saved);
 }
@@ -227,17 +189,17 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
     let mut bold = false;
     let mut align = DT_CENTER;
     let outer = match id {
-        1..=3 | 6 | 44..=48 => BG,
-        80 | 81 => DARK,
+        1..=2 | 6 | 44..=48 => BG,
+        7 | 80 | 81 => DARK,
         _ => WHITE,
     };
     match id {
-        1..=3 => {
+        1..=2 => {
             bg = if disabled { 0xdcebe3 } else { BG };
             bold = disabled;
             size = scale(15);
         }
-        6 | 27 | 28 | 36 => {
+        6 | 27 | 28 => {
             align = 0;
             if id == 6 {
                 bg = BG;
@@ -266,7 +228,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
             bold = true;
             size = scale(16);
         }
-        14 | 26 | 31 | 69 | 92 => {
+        14 | 26 | 69 | 92 => {
             bg = if disabled { 0xc4d6ce } else { GREEN };
             fg = WHITE;
             bold = true;
@@ -274,7 +236,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
         21..=23 | 65 | 66 => {
             bg = 0xe7f0eb;
             bold = true;
-            size = scale(19);
+            size = scale(if id <= 23 { 21 } else { 19 });
         }
         25 => {
             let on = s == "1";
@@ -292,9 +254,38 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
             );
             return;
         }
-        33..=35 => {
-            align = 0;
-            size = scale(14);
+        7 => {
+            bg = DARK;
+            fg = MINT;
+        }
+        19 | 73 => fg = GREEN,
+        70 => {
+            rect(dc, 0, 0, a, b, 0, WHITE);
+            let d = b / 4;
+            moon(dc, (a - d) / 2, b / 9, d, GREEN, WHITE);
+            for (y, label, height, color) in [
+                (42, "SleepGate", 11, INK),
+                (
+                    60,
+                    concat!("早睡锁   v", env!("CARGO_PKG_VERSION")),
+                    6,
+                    MUTED,
+                ),
+                (79, "到了时间，就好好休息。", 6, MUTED),
+            ] {
+                let area = RECT {
+                    top: b * y / 100,
+                    bottom: b * (y + 16) / 100,
+                    ..r
+                };
+                say(dc, area, label, b * height / 100, y == 42, color, DT_CENTER);
+            }
+            return;
+        }
+        71 | 72 => align = 0,
+        75 => {
+            fg = MUTED;
+            size = scale(13);
         }
         44..=48 => {
             let selected = selection(parent) == id;
@@ -336,11 +327,32 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
     );
     rect(dc, 0, 0, a, b, scale(14), bg);
     say(dc, r, &s, size, bold, fg, align);
-    if (33..=35).contains(&id) {
-        say(dc, r, "⌄", size, false, MUTED, DT_RIGHT);
+    if id == 7 {
+        let d = scale(16);
+        let y = (b - d) / 2;
+        rect(dc, 0, y, d, d, d, fg);
+        let pad = scale(1);
+        rect(dc, pad, y + pad, d - 2 * pad, d - 2 * pad, d, bg);
+        say(
+            dc,
+            RECT { right: d, ..r },
+            "i",
+            scale(12),
+            true,
+            fg,
+            DT_CENTER,
+        );
+        say(dc, r, "›", scale(21), false, fg, DT_RIGHT);
+    }
+    if matches!(id, 71 | 72) {
+        say(dc, r, "›", scale(18), false, MUTED, DT_RIGHT);
         rect(dc, 0, b - 1, a, 1, 0, 0xe6eee9)
     }
     if item.itemState & ODS_FOCUS != 0 && item.itemState & ODS_NOFOCUSRECT == 0 {
-        DrawFocusRect(dc, &r);
+        if matches!(id, 71..=73) {
+            rect(dc, 0, b - scale(2), a, scale(2), 0, GREEN);
+        } else {
+            DrawFocusRect(dc, &r);
+        }
     }
 }
