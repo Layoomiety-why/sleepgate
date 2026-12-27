@@ -535,6 +535,7 @@ impl App {
             }
         }
         self.close_overlay();
+        window_app_id(self.h, None);
         if self.tray {
             tray(self.h, NIM_DELETE);
         }
@@ -564,10 +565,10 @@ unsafe fn start() -> Result<()> {
     if alias {
         return Err("测试目录不能指向正式数据目录".into());
     }
+    SetCurrentProcessExplicitAppUserModelID(w(APP_ID).as_ptr());
     let event = singleton(&dir)?;
     let e = Engine::load(dir)?;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
-    SetCurrentProcessExplicitAppUserModelID(w("SleepGate.Desktop").as_ptr());
     for (name, callback) in [
         ("SleepGateNative", proc as WindowProc),
         ("SleepGateOverlay", lock_proc as WindowProc),
@@ -587,10 +588,14 @@ unsafe fn start() -> Result<()> {
         }
     }
     let (h, warn) = setup(&e)?;
+    // Override any launcher grouping before the first ShowWindow.
+    use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+    let com = CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+    window_app_id(h, Some(APP_ID));
     for kind in [ICON_BIG, ICON_SMALL] {
         SendMessageW(h, WM_SETICON, kind as _, icon() as _);
     }
-    App {
+    let result = App {
         h,
         warn,
         popup: null_mut(),
@@ -603,7 +608,11 @@ unsafe fn start() -> Result<()> {
         hook: null_mut(),
         event,
     }
-    .run(arg("--background").is_some(), arg("--preview").is_some())
+    .run(arg("--background").is_some(), arg("--preview").is_some());
+    if com >= 0 {
+        CoUninitialize();
+    }
+    result
 }
 type WindowProc = unsafe extern "system" fn(HWND, u32, usize, isize) -> isize;
 fn main() {

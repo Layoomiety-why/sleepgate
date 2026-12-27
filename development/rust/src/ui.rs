@@ -358,12 +358,12 @@ pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
         right: px(1000),
         bottom: px(730),
     };
-    AdjustWindowRectExForDpi(&mut r, style, 0, 0, dpi);
+    AdjustWindowRectExForDpi(&mut r, style, 0, WS_EX_APPWINDOW, dpi);
     let h = window(
         "SleepGateNative",
         "早睡锁 SleepGate",
         style,
-        0,
+        WS_EX_APPWINDOW,
         (area.left + area.right - r.right + r.left) / 2,
         (area.bottom + area.top - r.bottom + r.top) / 2,
         r.right - r.left,

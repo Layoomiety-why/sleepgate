@@ -1,6 +1,46 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::System::Registry::*;
+
+pub const APP_ID: &str = "SleepGate.Desktop";
+
+// windows-sys exposes SHGetPropertyStoreForWindow but not IPropertyStore's methods.
+// A window store applies SetValue immediately. VT_EMPTY removes the property on exit.
+pub unsafe fn window_app_id(h: HWND, id: Option<&str>) {
+    use std::ffi::c_void;
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::System::{Com::StructuredStorage::PROPVARIANT, Variant::VT_LPWSTR};
+    use windows_sys::Win32::UI::Shell::PropertiesSystem::{SHGetPropertyStoreForWindow, PROPERTYKEY};
+    #[repr(C)]
+    struct PropertyStoreVtbl {
+        query_interface: usize,
+        add_ref: usize,
+        release: unsafe extern "system" fn(*mut c_void) -> u32,
+        get_count: usize,
+        get_at: usize,
+        get_value: usize,
+        set_value: unsafe extern "system" fn(*mut c_void, *const PROPERTYKEY, *const PROPVARIANT) -> i32,
+    }
+    let iid = GUID::from_u128(0x886d8eeb_8cf2_4446_8d02_cdba1dbdcf99);
+    let key = PROPERTYKEY {
+        fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+        pid: 5, // PKEY_AppUserModel_ID
+    };
+    let mut store = null_mut();
+    if SHGetPropertyStoreForWindow(h, &iid, &mut store) < 0 || store.is_null() {
+        return; // The process AppUserModelID still applies.
+    }
+    let methods = &**store.cast::<*const PropertyStoreVtbl>();
+    let mut value: PROPVARIANT = zeroed();
+    let mut text = id.map(w);
+    if let Some(s) = &mut text {
+        value.Anonymous.Anonymous.vt = VT_LPWSTR;
+        value.Anonymous.Anonymous.Anonymous.pwszVal = s.as_mut_ptr();
+    }
+    (methods.set_value)(store, &key, &value);
+    (methods.release)(store);
+}
+
 pub unsafe fn singleton(dir: &std::path::Path) -> Result<HANDLE> {
     let hash = format!("{:x}", Sha256::digest(dir.to_string_lossy().as_bytes()));
     let name = format!("Local\\SleepGate-{}", &hash[..20]);
