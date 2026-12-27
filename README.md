@@ -15,7 +15,7 @@
 - development/licenses/ 存放发行包需要的第三方许可证。
 - docs/、releases/ 和 verification/ 分别存放项目文档、本地发行包和验收归档。
 
-正式程序从 F:\Program Files\SleepGate 启动。运行数据仍保存在 %LOCALAPPDATA%\SleepGate。历史标签至 v0.8.1 使用 source/，后续版本按版本清单中的 source_path 定位。
+正式程序从 F:\Program Files\SleepGate 启动。本机运行数据存放在 F:\ProgramData\SleepGate。当前用户的 %LOCALAPPDATA%\SleepGate 是指向该目录的 NTFS 联接，两个路径访问同一份文件。其他机器默认仍使用本地用户目录。历史标签至 v0.8.1 使用 source/，后续版本按版本清单中的 source_path 定位。
 
 ## 查看和恢复历史源码
 
