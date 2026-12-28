@@ -265,8 +265,11 @@ impl App {
         }
         if !self.screens.is_empty() {
             let retry = self.e.retry(epoch);
-            VIEW.with_borrow_mut(|v| {
-                if !v.preview && v.target != self.e.challenge {
+            let (full, status_changed) = VIEW.with_borrow_mut(|v| {
+                let old_status = std::mem::take(&mut v.status);
+                let old_hits = v.hits;
+                let replaced = !v.preview && v.target != self.e.challenge;
+                if replaced {
                     v.target = self.e.challenge.clone();
                     v.typed.clear();
                     v.pos = 0
@@ -287,9 +290,14 @@ impl App {
                         countdown((end - t).num_seconds() + 1)
                     )
                 };
+                (replaced || old_hits != v.hits, old_status != v.status)
             });
             for &h in &self.screens {
-                InvalidateRect(h, null(), 0);
+                if full {
+                    InvalidateRect(h, null(), 0);
+                } else if status_changed {
+                    overlay::status_changed(h);
+                }
                 SetWindowPos(
                     h,
                     HWND_TOPMOST,
@@ -501,6 +509,9 @@ impl App {
                         target,
                         ..Default::default()
                     });
+                    for &screen in &self.screens {
+                        InvalidateRect(screen, null(), 0);
+                    }
                 } else if self.preview {
                     self.close_overlay();
                     self.show();
@@ -664,10 +675,7 @@ impl App {
                 if m.message == WM_KEYDOWN {
                     TranslateMessage(&m);
                 }
-                let id = overlay::input(parent, m.message, m.wParam, m.lParam);
-                for &x in &self.screens {
-                    InvalidateRect(x, null(), 0);
-                }
+                let id = overlay::input(parent, &self.screens, m.message, m.wParam, m.lParam);
                 if id != 0 {
                     self.action(parent, id, 0)
                 } else {
@@ -687,7 +695,10 @@ impl App {
                         self.show()
                     }
                 } else {
-                    VIEW.with_borrow_mut(|v| v.note = "操作失败，请重试".into())
+                    VIEW.with_borrow_mut(|v| v.note = "操作失败，请重试".into());
+                    for &screen in &self.screens {
+                        InvalidateRect(screen, null(), 0);
+                    }
                 }
             }
         }

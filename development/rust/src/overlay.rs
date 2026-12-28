@@ -43,10 +43,54 @@ fn cell(l: (i32, i32, i32, usize), i: usize) -> (i32, i32) {
     let col = (i % n) as i32;
     (x + (col + col / 8) * u, y + (i / n) as i32 * 5 * u)
 }
+// Compose only the dirty bounds. BeginPaint keeps the exact update region
+// (including holes between rows and child buttons) on the destination DC.
 pub unsafe fn paint(h: HWND, dc: HDC) {
     let mut r = zeroed();
     GetClientRect(h, &mut r);
+    let mut clip = zeroed();
+    if GetClipBox(dc, &mut clip) <= 1 {
+        return;
+    }
     let l = layout(h);
+    buffered(dc, clip, |dst| scene(dst, r, l, clip));
+}
+unsafe fn buffered(dc: HDC, clip: RECT, draw: impl Fn(HDC)) -> bool {
+    let w = clip.right - clip.left;
+    let h = clip.bottom - clip.top;
+    if w <= 0 || h <= 0 {
+        return false;
+    }
+    let mem = CreateCompatibleDC(dc);
+    if !mem.is_null() {
+        let bitmap = CreateCompatibleBitmap(dc, w, h);
+        if !bitmap.is_null() {
+            let old = SelectObject(mem, bitmap);
+            let mut copied = false;
+            if !old.is_null() {
+                if SetViewportOrgEx(mem, -clip.left, -clip.top, null_mut()) != 0 {
+                    draw(mem);
+                    copied = BitBlt(
+                        dc, clip.left, clip.top, w, h, mem, clip.left, clip.top, SRCCOPY,
+                    ) != 0;
+                }
+                SelectObject(mem, old);
+            }
+            DeleteObject(bitmap);
+            DeleteDC(mem);
+            if copied {
+                return true;
+            }
+        } else {
+            DeleteDC(mem);
+        }
+    }
+    // Keep the overlay readable under GDI resource pressure.
+    draw(dc);
+    false
+}
+type Layout = (i32, i32, i32, usize);
+unsafe fn scene(dc: HDC, r: RECT, l: Layout, clip: RECT) {
     let (_, y, u, n) = l;
     use theme::*;
     let (left, _, _, _) = l;
@@ -69,32 +113,43 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
         );
     };
     rect(dc, 0, 0, r.right, r.bottom, 0, DARK);
-    stars(dc, 0, 0, r.right, (y - 9 * u).max(0));
-    ridges(dc, 0, r.bottom, r.right, (r.bottom / 9).min(3 * u));
-    moon(dc, mid - u, y - 12 * u, u * 2, CREAM, DARK);
-    line(
-        "S L E E P G A T E",
-        y - 9 * u,
-        u * 3 / 4,
-        0xbbcfff,
-        false,
-        DT_CENTER,
-    );
-    VIEW.with_borrow(|v| {
+    if clip.top <= y - 7 * u {
+        stars(dc, 0, 0, r.right, (y - 9 * u).max(0));
+
+        moon(dc, mid - u, y - 12 * u, u * 2, CREAM, DARK);
         line(
-            if v.preview {
-                "锁屏预览"
-            } else {
-                "今天就到这里。"
-            },
-            y - 8 * u,
-            u * 5 / 2,
-            CREAM,
-            true,
+            "S L E E P G A T E",
+            y - 9 * u,
+            u * 3 / 4,
+            0xbbcfff,
+            false,
             DT_CENTER,
         );
-        line(&v.status, y - 4 * u, u, 0xd6e5ff, false, DT_CENTER);
+    }
+    if clip.bottom >= r.bottom - 3 * u {
+        ridges(dc, 0, r.bottom, r.right, (r.bottom / 9).min(3 * u));
+    }
+    VIEW.with_borrow(|v| {
+        if clip.top <= y - 2 * u {
+            line(
+                if v.preview {
+                    "锁屏预览"
+                } else {
+                    "今天就到这里。"
+                },
+                y - 8 * u,
+                u * 5 / 2,
+                CREAM,
+                true,
+                DT_CENTER,
+            );
+            line(&v.status, y - 4 * u, u, 0xd6e5ff, false, DT_CENTER);
+        }
         let len = v.target.len();
+        if clip.bottom <= y - 2 * u {
+            return;
+        }
+        SetBkMode(dc, TRANSPARENT as i32);
         if len == 0 {
             if v.hits >= 4 {
                 line(
@@ -132,6 +187,9 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
         let old = SelectObject(dc, face);
         for row in 0..len / n {
             let (_, top) = cell(l, row * n);
+            if top + 5 * u < clip.top || top - u > clip.bottom {
+                continue;
+            }
             rect(
                 dc,
                 left - u / 2,
@@ -162,6 +220,9 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
         }
         for (i, b) in v.target.iter().enumerate() {
             let (x, y) = cell(l, i);
+            if y + 5 * u < clip.top || y - u > clip.bottom {
+                continue;
+            }
             let glyph = |c: u16, dy: i32, color: u32| {
                 SetTextColor(dc, rgb(color));
                 TextOutW(dc, x, y + dy, &c, 1);
@@ -228,9 +289,65 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
         );
     });
 }
-pub unsafe fn input(h: HWND, msg: u32, key: usize, lp: isize) -> usize {
+pub unsafe fn status_changed(h: HWND) {
+    let region = status_bounds(layout(h));
+    InvalidateRect(h, &region, 0);
+}
+fn status_bounds((x, y, u, n): Layout) -> RECT {
+    RECT {
+        left: x,
+        top: y - 4 * u,
+        right: x + (n + n / 8 - 1) as i32 * u + 1,
+        bottom: y - 2 * u,
+    }
+}
+fn input_bounds(l: Layout, len: usize, first: usize, last: usize) -> [RECT; 2] {
+    let (x, y, u, n) = l;
+    let row = |pos: usize| cell(l, pos.min(len - 1)).1;
+    let bottom = y + 5 * u * (len / n) as i32;
+    let band = |top, bottom| RECT {
+        left: x - u,
+        top,
+        right: x + (n + n / 8) as i32 * u + 2,
+        bottom,
+    };
+    [
+        band(row(first) + u, row(last) + 5 * u),
+        band(bottom - u / 2, bottom + u),
+    ]
+}
+pub unsafe fn input(h: HWND, screens: &[HWND], msg: u32, key: usize, lp: isize) -> usize {
     let l = layout(h);
-    VIEW.with_borrow_mut(|v| edit(v, l, msg, key, lp))
+    let (action, damage) = VIEW.with_borrow_mut(|v| edit_damage(v, l, msg, key, lp));
+    if let Some((len, first, last)) = damage {
+        for &screen in screens {
+            for rect in input_bounds(layout(screen), len, first, last) {
+                InvalidateRect(screen, &rect, 0);
+            }
+        }
+    }
+    action
+}
+fn edit_damage(
+    v: &mut View,
+    l: Layout,
+    msg: u32,
+    key: usize,
+    lp: isize,
+) -> (usize, Option<(usize, usize, usize)>) {
+    let (before, size) = (v.pos, v.typed.len());
+    let id = edit(v, l, msg, key, lp);
+    // A printable key produces both WM_KEYDOWN and WM_CHAR. Only the latter edits.
+    let changed = before != v.pos || size != v.typed.len();
+    let last = if size > v.typed.len() {
+        size
+    } else {
+        before.max(v.pos)
+    };
+    (
+        id,
+        changed.then_some((v.target.len(), before.min(v.pos), last)),
+    )
 }
 fn edit(v: &mut View, l: (i32, i32, i32, usize), msg: u32, key: usize, lp: isize) -> usize {
     if v.target.is_empty() {
@@ -404,4 +521,89 @@ fn edit_across_rows() {
         assert_eq!(edit(&mut strict, l, WM_CHAR, key, 0), 0);
     }
     assert!(strict.typed.is_empty());
+}
+
+#[test]
+fn incremental_frames_match_full_paint() {
+    // Synthetic 32-bit memory surfaces only. No window or desktop capture.
+    unsafe {
+        for (w, h, dpi, len) in [
+            (800, 600, 96, 64),
+            (1366, 768, 120, 256),
+            (720, 1280, 144, 512),
+        ] {
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = w;
+            info.bmiHeader.biHeight = -h;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            let dc = CreateCompatibleDC(null_mut());
+            assert!(!dc.is_null());
+            let mut bits = null_mut();
+            let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            assert!(!bitmap.is_null() && !bits.is_null());
+            let old = SelectObject(dc, bitmap);
+            let frame = RECT {
+                left: 0,
+                top: 0,
+                right: w,
+                bottom: h,
+            };
+            let l = geometry(w, h, dpi, len);
+            let draw = |clip| assert!(buffered(dc, clip, |d| scene(d, frame, l, clip)));
+            let pixels = || {
+                GdiFlush();
+                std::slice::from_raw_parts(bits.cast::<u32>(), (w * h) as usize).to_vec()
+            };
+            let compare = || {
+                let incremental = pixels();
+                draw(frame);
+                let full = pixels();
+                if let Some(i) = full.iter().zip(&incremental).position(|(a, b)| a != b) {
+                    panic!(
+                        "partial paint differs at {},{} on {w}x{h}",
+                        i % w as usize,
+                        i / w as usize
+                    );
+                }
+            };
+            let pos = l.3 - 1;
+            VIEW.set(View {
+                target: vec![b'A'; len],
+                typed: vec![b'A'; pos],
+                pos,
+                status: "00:00:10".into(),
+                ..Default::default()
+            });
+            draw(frame);
+            VIEW.with_borrow_mut(|v| v.status = "00:00:09".into());
+            draw(status_bounds(l));
+            compare();
+            assert!(VIEW
+                .with_borrow_mut(|v| edit_damage(v, l, WM_KEYDOWN, 65, 0))
+                .1
+                .is_none());
+            for (m, key) in [
+                (WM_CHAR, 65),
+                (WM_CHAR, 66),
+                (WM_KEYDOWN, 36),
+                (WM_KEYDOWN, 46),
+                (WM_KEYDOWN, 35),
+                (WM_KEYDOWN, 8),
+            ] {
+                let damage = VIEW.with_borrow_mut(|v| edit_damage(v, l, m, key, 0)).1;
+                if let Some((n, start, end)) = damage {
+                    for area in input_bounds(l, n, start, end) {
+                        draw(area);
+                    }
+                    compare();
+                }
+            }
+            SelectObject(dc, old);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            VIEW.set(Default::default());
+        }
+    }
 }
