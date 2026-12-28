@@ -1,107 +1,98 @@
+<div align="center">
+
+<img src="docs/sleepgate.png" alt="" width="88" height="88">
+
 # 早睡锁 SleepGate
 
-[私有仓库](https://github.com/Layoomiety-why/sleepgate) · [GitHub Releases](https://github.com/Layoomiety-why/sleepgate/releases) · [历史发行记录](docs/RELEASES.md)
+为睡前的电脑使用设一个结束时间。到点全屏遮挡桌面，下载和计算照常进行。
 
-离线 Windows 早睡自律工具。应用说明见 [development/rust/README.md](development/rust/README.md)，许可证见 [LICENSE](LICENSE)。
+**Windows 10 / 11 x64** · 离线运行 · 无需注册 · MIT 许可
 
-本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发版本为 **1.2.0**，使用 Rust 和原生 Win32 GUI，安装与发布进度见 docs/STATUS.md。保存计划即可启用，前 7 天成功解锁 0、1、2、3 次时分别输入 1、2、4、8 行混合口令，每行 64 位，满 4 次须等待时段结束。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
+[**下载 Windows 免安装包 · v1.2**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows.zip.sha256)
 
-## 目录布局
+</div>
 
-根目录保留 AGENTS.md、README.md、LICENSE 和项目状态。开发工作集中在 development/。
+## 它能帮你做什么
 
-- development/rust/ 为正式 Cargo 工程，src/ 内为应用模块。development/src/ 保留 Python 0.8.1 作为兼容对照。
-- development/scripts/ 存放版本管理、发布和备份工具及其测试。
-- development/licenses/ 存放发行包需要的第三方许可证。
-- docs/、releases/ 和 verification/ 分别存放项目文档、本地发行包和验收归档。
+如果你白天决定晚上十一点半关电脑，到了晚上却总想再看一会儿，可以提前把计划定下来。SleepGate 允许你给修改计划也设一个截止时间。到了睡觉时间，所有显示器都会显示锁屏界面，直到次日结束时间。偶尔需要赶工时，可以手动输入临时口令提前解锁。
 
-正式程序从 F:\Program Files\SleepGate 启动。本机运行数据存放在 F:\ProgramData\SleepGate。当前用户的 %LOCALAPPDATA%\SleepGate 是指向该目录的 NTFS 联接，两个路径访问同一份文件。其他机器默认仍使用本地用户目录。历史标签至 v0.8.1 使用 source/，后续版本按版本清单中的 source_path 定位。
+> **首次使用建议先点「预览锁屏」。** 实际计划到达修改截止时间后，调整时间、停用和退出都会受到限制。前 7 天已成功解锁 4 次或更多时，本次没有提前解锁入口。
 
-## 查看和恢复历史源码
+## 下载与使用
 
-每个正式版本使用 `vX.Y.Z` 附注标签。0.2.0–0.2.8、0.3.0、0.3.1 是从原始 SHA256 清单核实后补录的版本，实际导入时间与原部署时间分别记录。
+1. 下载上方的 `SleepGate-v1.2.0-windows.zip`，解压到一个打算长期保留的文件夹。GitHub 自动生成的 `Source code` 是源码，运行程序请选择文件名带 `windows` 的 ZIP。
+2. 双击 `SleepGate.exe`。无需安装 Python 或 Rust。先在首页预览，按 Enter 返回。
+3. 打开「设置」，填写开始时间、次日结束时间和修改截止时间。可以直接键入 `2330`，也可以点击时钟选择。确认后点「启用计划」，后续调整点「保存计划」。
+4. 按需开启锁屏提醒、截止提醒和「登录时自动启动」。开关立即生效，提前分钟数填 **1～120 的整数**，离开输入框后自动保存。提醒通过 Windows 通知发送。
+5. 关闭主窗口后程序留在系统托盘。再次打开程序或点击托盘图标即可回到主窗口。
 
-```powershell
-git log --oneline --decorate
-git show v0.3.0:source/core.py
-git archive --format=zip --output source-v0.3.0.zip v0.3.0 source
-```
+### 以 23:30 至次日 05:00 为例
 
-最后一条只导出源码，不替换工作区或正式安装程序。旧版 EXE 从对应 Release 下载，并用资产的 `.sha256` 文件和 ZIP 内 `SHA256SUMS.txt` 核验。
+| 时间 | 会发生什么 |
+| --- | --- |
+| 08:00 | 设置开始 23:30、结束 05:00、修改截止 12:00，保存计划。 |
+| 11:50 | 若开启提前 10 分钟的截止提醒，收到 Windows 通知。 |
+| 12:00 | 计划锁定。仍可修改提醒和登录自启动。 |
+| 23:30 | 全屏遮挡桌面，后台任务继续运行。 |
+| 次日 05:00 | 自动结束限制，恢复计划修改权限。 |
 
-## 完成任务后提交与同步
+按钟表时间应满足 **次日结束 < 修改截止 < 开始**。新计划的截止和开始还必须在未来。切换页面会保留时间草稿，关闭设置窗口或到达截止时间会放弃未保存的时间。调整提醒不会提交时间草稿。
 
-每项任务更新本地完整状态 `PROJECT_STATUS.md` 和仓库中的 [docs/STATUS.md](docs/STATUS.md)，验证后提交一次并推送：
+## 提前解锁
 
-```powershell
-git status --short
-git add <本次修改的文件>
-git diff --cached
-git commit -m "说明本项任务的实际结果"
-git push origin main
-```
+锁屏时输入界面上显示的临时口令，然后按 Enter。按美式英文键位输入，区分大小写，忽略分组间距。可以用方向键或鼠标定位错误字符，不能复制粘贴。锁屏窗口单独处理英文输入，不改其他应用的输入法。
 
-有文件改动的任务必须在收尾时完成上述同步，无需逐次询问是否提交或推送。推送后核对远端 `main` 与本地 `HEAD` 一致；无法同步时保留本地提交并明确报告待同步原因。纯问答或无差异不制造空提交。完整要求以 [AGENTS.md](AGENTS.md) 为准。每次应用版本更新默认还必须完成构建、自检、回滚备份、本地正式部署和安装验收；只有用户当次明确要求仅源码或暂不部署才例外。必要图形验收仍遵守不打扰桌面的规则，受阻时如实记录版本更新未完成。
+所需长度取决于**本次锁屏开始日前 7 个自然日**的成功解锁次数。跨午夜仍算同一个时段。
 
-本地完整状态、原始 `verification/`、真实运行数据、虚拟环境、EXE、发布包及工具缓存均被忽略。不要使用强制添加把这些文件放入仓库。推送失败保留本地提交，明确记录待同步。
+| 此前成功解锁 | 本次口令 |
+| --- | --- |
+| 0 次 | 1 行，共 64 位 |
+| 1 次 | 2 行，共 128 位 |
+| 2 次 | 4 行，共 256 位 |
+| 3 次 | 8 行，共 512 位 |
+| 4 次及以上 | 等待本次时段自然结束 |
 
-## 打包和发布
+- 成功解锁后，本次剩余时间全部放行，跨午夜或重启都不会重复锁屏。此时可以提前调整下一周期。
+- 连续输错 5 次开始等待 30 秒，之后逐次加倍，最长 5 分钟。换一组会清空输入，换组和重启都不会取消等待。
+- 正常关机和重启可用。开启登录自启动后，程序在登录时检查计划，未放行且仍在限制时段就继续锁屏。关闭自启动后需要手动运行程序。
 
-已登记版本的本地打包及隔离自检：
+## 常见问题
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 0.3.1
-```
+**会关闭应用或替我关机吗？** 不会。SleepGate 只在当前 Windows 会话里遮挡桌面。它用于个人自律，不能替代 Windows 账户锁定或安全访问控制。
 
-输出在 `releases/v0.3.1/`：Windows ZIP 与对应 `.zip.sha256`。ZIP 包含 EXE、该版本说明、项目及第三方完整许可证、发行元数据和包内校验清单；源码从 Git 标签获取。
+**数据存在哪里？** 计划和状态默认保存在 `%LOCALAPPDATA%\SleepGate` 下的 `config.json` 和 `state.json`。临时口令只保留在内存中。程序离线运行，不需要账号。
 
-首次需要 GitHub CLI 时执行 `python -B development/scripts/versioning.py bootstrap-gh`，工具从 GitHub CLI 官方发行下载，并检查官方 SHA256 清单，放在忽略目录 `.tools/`。工具优先复用现有 Git 凭据；没有可用登录时，用工具目录中的 `gh.exe auth login --hostname github.com --git-protocol https --web` 完成登录。随后执行 `python -B development/scripts/versioning.py connect` 创建个人账号下的私有 `sleepgate` 仓库。不会覆盖同名非空仓库。
+**怎么更新？** 在允许修改时，从托盘选择「退出并停用定时限制」，将新版 ZIP 解压到原程序目录。重新启动后检查时间，并重新启用计划。保留原来的数据目录。
 
-## 原生版构建与登记
+**怎么卸载？** 在允许修改时关闭「登录时自动启动」，从托盘退出并停用计划，再删除解压的程序文件夹。若要保留计划和历史，保留数据目录即可。
 
-使用 Rust 1.101.0 x86_64-pc-windows-gnu 和 MinGW windres。build.ps1 优先使用项目 .tools 下的工具链，临时启用 Rust 自带的链接组件。以下命令在根目录执行。构建不自动部署。先审阅并暂存本次源码，再执行 build-manifest，确保新文件纳入检查。
+<details>
+<summary>可选步骤 · 校验 v1.2 下载文件</summary>
 
-    powershell -NoProfile -ExecutionPolicy Bypass -File development/rust/build.ps1
-    python -B development/scripts/versioning.py build-manifest --exe development/rust/dist/SleepGate.exe --output verification/native-1.0.0/build-manifest.json
-
-清单命令运行隔离 EXE 自检，比对编译期嵌入的源码、资源及依赖清单摘要。以下是 1.0.0 的首次登记示例，后续使用新版本及独立的验证目录。先提交验证过的源码，再登记、提交 docs/versions.json、推送 main 和对应附注标签，最后发布并核验远端恢复。
-
-    python -B development/scripts/versioning.py register --version 1.0.0 --manifest verification/native-1.0.0/build-manifest.json --exe development/rust/dist/SleepGate.exe
-    powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 1.0.0 -Publish
-    python -B development/scripts/versioning.py verify-remote
-
-登记、打包和上传均拒绝改写已发布版本。遇到本地包哈希冲突或远端附件名称、大小不符时应修复问题并使用新版本号；不强制覆盖标签或资产。
-
-完整下载回验是可选排查步骤：仅在用户明确要求或定位具体发布异常时，在发布命令后加 `-VerifyDownload`。它会下载两个资产核对 SHA256，并对下载包内 EXE 执行隔离自检；常规更新、修改发布工具和清理旧备份均不自动启用。
-
-## 本地保留和清理
-
-保留当前安装版和最近两个不同的已验收旧版。发布包另外长期保留 `X.Y.0` 里程碑，可通过 `-Milestone 0.3.2` 追加已登记版本作为里程碑；显式里程碑在 `-Apply` 成功后保存，后续清理继续沿用。GitHub 历史 Releases 不随本地清理删除。
-
-每次正式部署验收通过后，主动执行预览并在条件满足时清理，常规回滚备份最多保留两个不同旧版；里程碑 ZIP 不增加回滚备份名额。待核实资料单独登记和报告，不计入已验收版本，也不擅自删除。
-
-部署完成后，传入该次通过的最终验收回执，绑定实际安装文件；操作只核对文件，不重启软件：
+在 ZIP 所在文件夹中打开 PowerShell，运行以下命令。
 
 ```powershell
-python -B development/scripts/versioning.py accept-installation --deployment verification/<本次目录>/final-integrity.json
-powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/retention.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/retention.ps1 -Apply
+Get-FileHash .\SleepGate-v1.2.0-windows.zip -Algorithm SHA256
 ```
 
-验收回执必须有 `passed=true`、`deployed=true` 和对应 `version`。脚本还核对当前安装 EXE 与交付源码、全部远端标签及已推送的干净工作区、各版本的发布状态和本地包自检回执；历史下载回验回执继续兼容，不要求每个版本都下载回验，也不为清理重新下载发布包。任一条件不满足就不启动清理。
+结果应与同版本的 `.sha256` 文件一致。v1.2.0 的 ZIP 摘要为
 
-默认只生成 `verification/version-management/retention-preview.json`；`-Apply` 只删除已登记且文件哈希未变的旧备份、已导入 Git 的源码快照，以及超出规则的本地发布包。未知文件、未识别版本、哈希变化和目录链接均不会作为普通备份删除；越界路径直接报错。正式安装目录本身和真实用户数据不在清理范围内。
+```text
+30a4bfe0132271d9a76e9f4d209e8fdc58f9eb64897fd2e370eebd833f01ed9a
+```
 
-本地路径登记、发布/恢复/验收回执保存在被忽略的 `verification/version-management/`。另一台电脑可以从 GitHub 恢复源码和发布包，但必须重新核验并登记本机部署后才能执行本地清理。
+</details>
 
-## 验证命令
+## 从源码构建
+
+当前版本使用 Rust 和原生 Win32。准备 Windows x64、Rust GNU 工具链和 MinGW `windres`，在仓库根目录运行以下命令。
 
 ```powershell
-# 下面两项仅验证旧版对照实现
-python -B -m unittest discover -s development/src/tests -p test_policy.py -v
-.\.venv\Scripts\python.exe -B -m unittest discover -s development/src/tests -p test_app_headless.py -v
-python -B -m unittest discover -s development/scripts/tests -p test_versioning.py -v
-python -B development/scripts/versioning.py audit
+powershell -NoProfile -ExecutionPolicy Bypass -File development/rust/build.ps1
 ```
 
-保留测试只使用临时目录，包括真实目录链接边界测试；不会修改正式配置、启动项或运行实例。完整 Windows/图形验证步骤保留在 [AGENTS.md](AGENTS.md)。
+脚本执行测试并生成 `development/rust/dist/SleepGate.exe`。[Rust 源码](development/rust/) 是当前实现，[Python 旧版](development/src/) 用于历史兼容对照。
+
+[使用说明](development/rust/README.md) · [所有版本](https://github.com/Layoomiety-why/sleepgate/releases) · [构建与发布维护](docs/MAINTENANCE.md) · [报告问题](https://github.com/Layoomiety-why/sleepgate/issues) · [MIT 许可证](LICENSE) · [第三方许可](development/rust/THIRD_PARTY_NOTICES.txt)
+
+反馈问题时请附 Windows 版本、SleepGate 版本和复现步骤。请勿公开临时口令、配置文件或带有个人信息的截图。

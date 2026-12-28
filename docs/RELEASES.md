@@ -1,5 +1,7 @@
 # 已核实的 SleepGate 发布版本
 
+> 本页是截至 v0.6.2 的历史快照。请前往 [最新下载](https://github.com/Layoomiety-why/sleepgate/releases/latest) 或 [完整发行列表](https://github.com/Layoomiety-why/sleepgate/releases)。
+
 各版本源码与 EXE 均按对应发行清单逐文件核实。各 Release 附有 Windows ZIP 和 SHA256 文件；ZIP 内含原版 EXE、使用说明、项目及完整第三方许可证与包内 SHA256 清单。
 
 下列 17 版均已发布。0.2.0–0.3.2 的 12 版保留历史下载回验记录，其中前 11 版为历史补录；0.4.0 完成本地包校验、自检、上传后发布状态与附件名称／大小核对，按当前规则未下载发布包。0.5.0 至 0.6.2 亦完成本地包自检、附件核对及正式部署，未下载回验。

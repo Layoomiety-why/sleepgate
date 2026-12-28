@@ -295,6 +295,20 @@ def bootstrap_gh():
     print(gh('--version').splitlines()[0], flush=True)
 
 
+PUBLIC_REPO = 'Layoomiety-why/sleepgate'
+
+
+def check_publish_target(repo, details):
+    # Public uploads are authorized only for the canonical project and origin.
+    if details.get('private') is True:
+        return
+    url = f'https://github.com/{PUBLIC_REPO}.git'
+    if (repo != PUBLIC_REPO or details.get('full_name') != PUBLIC_REPO
+            or details.get('visibility') != 'public' or details.get('clone_url') != url
+            or git('remote', 'get-url', 'origin') != url):
+        raise RuntimeError('Unexpected public release target or origin')
+
+
 def connect():
     env = gh_env()
     owner = gh('api', 'user', '--jq', '.login', env=env)
@@ -307,7 +321,9 @@ def connect():
         existing = json.loads(result.stdout)
         # An interrupted run may safely reuse its own, registered repository.
         previous = read_json(EVIDENCE / 'repository.json') if (EVIDENCE / 'repository.json').exists() else {}
-        if not existing['private'] or (git('ls-remote', existing['clone_url']) and previous.get('repo') != repo):
+        if not existing['private']:
+            check_publish_target(repo, existing)
+        elif git('ls-remote', existing['clone_url']) and previous.get('repo') != repo:
             raise RuntimeError('Same-name nonempty or public repository exists; refusing to overwrite')
     elif b'404' in result.stderr or b'Not Found' in result.stderr:
         gh('repo', 'create', repo, '--private', '--disable-wiki', '--description',
@@ -315,7 +331,8 @@ def connect():
     else:
         raise RuntimeError('Could not inspect the repository; refusing creation on unknown state')
     details = json.loads(gh('api', f'repos/{repo}', env=env))
-    if not details['private'] or details['owner']['login'] != owner:
+    check_publish_target(repo, details)
+    if details['owner']['login'] != owner:
         raise RuntimeError('Repository owner or visibility mismatch')
     url = details['clone_url']
     remotes = git('remote').splitlines()
@@ -325,8 +342,8 @@ def connect():
     else:
         git('remote', 'add', 'origin', url)
     write_json(EVIDENCE / 'repository.json', {'repo': repo, 'url': details['html_url'],
-                                            'private': True, 'timestamp_shanghai': stamp()})
-    print(f'Connected private repository: {details["html_url"]}', flush=True)
+                                            'private': details['private'], 'timestamp_shanghai': stamp()})
+    print(f'Connected repository: {details["html_url"]}', flush=True)
 
 
 def verify_remote():
@@ -381,8 +398,7 @@ def publish(version, repo=None, verify_download=False):
         repo = read_json(EVIDENCE / 'repository.json')['repo']
     env = gh_env()
     details = json.loads(gh('api', f'repos/{repo}', env=env))
-    if not details['private']:
-        raise RuntimeError('Publishing requires a private repository')
+    check_publish_target(repo, details)
     tag = 'v' + version
     remote_commit = git('ls-remote', details['clone_url'], f'refs/tags/{tag}^{{}}').split()
     if not remote_commit or remote_commit[0] != entry['git_commit']:

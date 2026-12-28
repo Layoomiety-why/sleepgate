@@ -310,6 +310,21 @@ class PublicationTests(unittest.TestCase):
     def receipt(self):
         return v.read_json(self.root / 'evidence/published/v0.3.2.json')
 
+    def test_public_release_requires_canonical_repo_and_origin(self):
+        repo = 'Layoomiety-why/sleepgate'
+        url = f'https://github.com/{repo}.git'
+        details = dict(private=False, visibility='public', full_name=repo, clone_url=url)
+        with patch.object(v, 'git', return_value=url):
+            v.check_publish_target(repo, details)
+            for target, change in [('other/sleepgate', {}), (repo, {'full_name': 'other/sleepgate'}),
+                                   (repo, {'clone_url': 'https://example.org/repo.git'}),
+                                   (repo, {'visibility': 'internal'})]:
+                with self.assertRaises(RuntimeError):
+                    v.check_publish_target(target, {**details, **change})
+        with patch.object(v, 'git', return_value='https://example.org/repo.git'):
+            with self.assertRaises(RuntimeError):
+                v.check_publish_target(repo, details)
+
     def test_default_publication_never_downloads(self):
         v.publish('0.3.2', 'test/repo')
         self.assertEqual(sum(args[:2] == ('release', 'upload') for args in self.commands), 2)

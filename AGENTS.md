@@ -28,7 +28,7 @@
 | 维护项目根目录 | `E:\01-doingnow\sleepgate` |
 | 开发源码 | 本项目的 `development\rust\` |
 | 正式安装目录 | `F:\Program Files\SleepGate` |
-| 桌面快捷方式 | `C:\Users\wanghy\Desktop\SleepGate.exe - 快捷方式.lnk` |
+| 桌面快捷方式 | `%USERPROFILE%\Desktop\SleepGate.exe - 快捷方式.lnk` |
 | 本机正式运行数据 | F:\ProgramData\SleepGate（%LOCALAPPDATA%\SleepGate 为指向此处的 NTFS 目录联接） |
 | 项目状态与待办 | `PROJECT_STATUS.md` |
 | 初始化核验回执 | `verification\initialization.json` |
@@ -93,7 +93,7 @@
 
 ## GitHub 同步：每项任务的完成条件
 
-- 固定同步到私有仓库 `https://github.com/Layoomiety-why/sleepgate.git`，正常工作分支为 `main`。操作前核对 `origin`，不得擅自改为公开仓库或其他远端。
+- 固定同步到公开仓库 `https://github.com/Layoomiety-why/sleepgate.git`，正常工作分支为 `main`。操作前核对 `origin`，不得擅自更改可见性或改用其他远端。公开提交前检查个人路径、凭据、日志和真实配置。
 - **每完成一项有文件改动的任务，必须更新状态、完成相应验证、提交本项改动并推送 GitHub；不能仅保存在本地，也不能只在回复中说以后再同步。** 这属于既定维护流程，无需每次再询问是否提交或推送。
 - 提交前查看 `git status`、`git diff` 和暂存差异，只暂存本项任务文件，保留用户及其他任务的未提交改动。不同任务分别提交；必要的发布步骤可独立提交。纯问答、只读检查或无实际差异不制造空提交。
 - 推送使用 `git push origin main`；存在本次正式版本标签时一并推送。推送后核对远端 `refs/heads/main` 与本地 `HEAD` 一致，发布标签也必须指向预期提交。收尾检查本项改动没有遗漏，不能把用户原有未提交改动当作错误清除。
