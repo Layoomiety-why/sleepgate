@@ -236,7 +236,9 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
         6 | 16 | 17 | 27 | 28 | 43 | 47 | 48 => {
             align = 0;
             bg = outer;
-            fg = if matches!(id, 28 | 47 | 48) {
+            fg = if id == 28 && s == "计划已保存" {
+                0x237a54
+            } else if matches!(id, 28 | 47 | 48) {
                 0xb32c40
             } else {
                 MUTED
@@ -326,7 +328,16 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
         110..=145 => {
             let selected = text(parent, if id < 134 { 65 } else { 66 }) == s;
             bg = if selected { BLUE } else { BG };
-            fg = if selected { WHITE } else { INK };
+            fg = if disabled {
+                0xaeb9cb
+            } else if selected {
+                WHITE
+            } else {
+                INK
+            };
+            if disabled {
+                bg = WHITE;
+            }
             size = scale(19);
         }
         25 | 41 | 42 => {

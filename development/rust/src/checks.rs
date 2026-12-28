@@ -125,7 +125,9 @@ pub fn run() -> Result<Value> {
         schedule["cutoff_reminder_enabled"] = json!(true);
         schedule["cutoff_reminder_minutes"] = json!(1);
         schedule["enabled"] = json!(true);
-        e.save(schedule, t - hour)?;
+        // Legacy same-day plans remain readable, but cannot be newly scheduled.
+        check!(e.save(schedule.clone(), t - hour).is_err());
+        atomic(&d.join("config.json"), &schedule)?;
         e = Engine::load(d.clone())?;
         check!(crate::ui::schedule_labels(&e).1 == "06:59 结束");
         let cutoff = t + Duration::minutes(70);
@@ -226,9 +228,51 @@ pub fn run() -> Result<Value> {
         check!(locked.recent(t + hour * 9) == 1);
         let mut change = locked.cfg.clone();
         change["enabled"] = json!(false);
-        check!(locked.save(change.clone(), t + hour * 4).is_err());
+        check!(!locked.locked(t + hour * 4));
+        locked.save(change.clone(), t + hour * 4)?;
         locked.save(change, t + hour * 8)?;
         check!(!locked.enabled());
+        let day = Duration::days(1);
+        let plans = d.join("plans");
+        fs::create_dir_all(&plans).unwrap();
+        let mut plan = Engine::load(plans.clone())?;
+        let morning = t - hour * 15;
+        let mut cfg = plan.cfg.clone();
+        cfg["enabled"] = json!(true);
+        cfg["end"] = json!("05:00");
+        for (k, v) in [
+            ("start", "07:00"),
+            ("start", "08:00"),
+            ("cutoff", "07:59"),
+            ("cutoff", "08:00"),
+            ("cutoff", "23:00"),
+            ("end", "23:00"),
+            ("end", "23:30"),
+        ] {
+            let mut bad = cfg.clone();
+            bad[k] = json!(v);
+            check!(plan.save(bad, morning).is_err());
+        }
+        plan.save(cfg, morning)?;
+        check!(!plan.locked(cutoff - Duration::seconds(1)) && plan.locked(cutoff));
+        check!(plan.locked(t + hour * 6 - Duration::seconds(1)) && !plan.locked(t + hour * 6));
+        let mut draft = plan.cfg.clone();
+        draft["start"] = json!("22:30");
+        check!(plan.save(draft.clone(), cutoff).is_err());
+        check!(plan.blocked(t, 50.)?);
+        check!(plan.unlock(&plan.challenge.clone(), t, 51.)?);
+        check!(!plan.locked(t) && plan.edit_day(t) == (t + day).date());
+        draft["start"] = json!("23:30");
+        plan.save(draft, t + Duration::minutes(15))?;
+        plan = Engine::load(plans.clone())?;
+        check!(!plan.blocked(t + Duration::minutes(30), 52.)? && !plan.locked(t + hour));
+        let mut change = plan.cfg.clone();
+        change["end"] = json!("09:00");
+        plan.save(change, t + hour * 2)?;
+        plan = Engine::load(plans)?;
+        check!(!plan.blocked(t + hour * 3, 53.)? && !plan.locked(t + hour * 3));
+        check!(plan.locked(cutoff + day));
+        check!(plan.blocked(t + day + Duration::minutes(30), 54.)? && plan.challenge.len() == 128);
         let roll = d.join("rolling");
         fs::create_dir(&roll).map_err(|x| x.to_string())?;
         let mut test = Engine::load(roll.clone())?;
@@ -288,6 +332,10 @@ pub fn run() -> Result<Value> {
             &roll.join("state.json"),
             &json!({"window":"2026-12-20T23:00:00","released_window":"2026-12-20T23:00:00/2026-12-21T07:00:00"}),
         )?;
+        // Simulate a pre-effective_day installation with only a released_window.
+        let mut historical = test.cfg.clone();
+        historical.as_object_mut().unwrap().remove("effective_day");
+        atomic(&roll.join("config.json"), &historical)?;
         test = Engine::load(roll)?;
         check!(!test.blocked(t, 100.)? && test.recent(t + day) == 1);
         check!(test.blocked(t + day, 200.)? && test.challenge.len() == 128);
@@ -299,6 +347,8 @@ pub fn run() -> Result<Value> {
         e.dir = d.join("config.json");
         let mut c = prev.clone();
         c["enabled"] = json!(true);
+        c["autostart"] = json!(false);
+        c["enabled"] = prev["enabled"].clone();
         check!(e.save(c, t).is_err() && e.cfg == prev);
         check!(Engine::load(d.clone())?.cfg == prev);
         Ok(

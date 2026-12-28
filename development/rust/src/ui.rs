@@ -90,7 +90,26 @@ pub unsafe fn reminder_fields(h: HWND) {
         let show = current(h) == 2 && text(h, toggle) == "1";
         ShowWindow(GetDlgItem(h, field), if show { SW_SHOW } else { SW_HIDE });
     }
-    InvalidateRect(h, null(), 0);
+}
+pub unsafe fn refresh_reminder(h: HWND, id: i32) {
+    let (field, y) = if id == 41 { (24, 323) } else { (29, 552) };
+    ShowWindow(
+        GetDlgItem(h, field),
+        if current(h) == 2 && text(h, id) == "1" {
+            SW_SHOWNA
+        } else {
+            SW_HIDE
+        },
+    );
+    let mut r = zeroed();
+    GetClientRect(h, &mut r);
+    let region = RECT {
+        left: 580 * r.right / 1000,
+        right: 880 * r.right / 1000,
+        top: (y - 21) * r.bottom / 730,
+        bottom: (y + 21) * r.bottom / 730,
+    };
+    InvalidateRect(h, &region, 0);
 }
 pub unsafe fn page(h: HWND, p: i32) {
     let visible = IsWindowVisible(h) != 0;
@@ -126,7 +145,7 @@ pub(crate) fn schedule_labels(e: &Engine) -> (String, String) {
 }
 pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked: bool) {
     let end = e.next(t, "end");
-    let released = !blocked && e.active(t, "start");
+    let released = e.released(t);
     let time = |k| policy::clock(e.time(k));
     let (start, finish) = schedule_labels(e);
     let hits = e.recent(t);
@@ -189,8 +208,12 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
         },
     );
     EnableWindow(GetDlgItem(h, 13), (e.enabled() && !locked) as i32);
+    EnableWindow(GetDlgItem(h, 14), (!locked) as i32);
     let changed = (IsWindowEnabled(GetDlgItem(h, 21)) != 0) == locked;
     if changed {
+        if locked && dirty(h, &e.cfg) {
+            label(h, 6, "已到修改截止时间，未保存的计划修改已取消。");
+        }
         for (id, k, _, _) in TIME_FIELDS {
             if locked {
                 // A time draft from before cutoff must not leak into a preference save.
@@ -199,115 +222,134 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
             EnableWindow(GetDlgItem(h, id), (!locked) as i32);
             EnableWindow(GetDlgItem(h, id + 23), (!locked) as i32);
         }
-        summary(h, &e.cfg);
+        summary(h, e);
     }
     if locked {
         label(h, 27, &cut);
     }
 }
-fn lead_minutes(input: &str) -> Option<u8> {
+pub fn lead_minutes(input: &str) -> Option<u8> {
     if !input.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     input.parse::<u8>().ok().filter(|&m| (1..=120).contains(&m))
 }
-pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
-    let mut c = cfg.clone();
-    if IsWindowEnabled(GetDlgItem(h, 21)) != 0 {
-        for (id, k, _, _) in TIME_FIELDS {
-            c[k] = json!(parse_time(&text(h, id))?);
-        }
-        c["enabled"] = json!(true);
-        c["keyboard_guard"] = json!(true);
+pub unsafe fn dirty(h: HWND, cfg: &Value) -> bool {
+    TIME_FIELDS
+        .iter()
+        .any(|&(id, k, _, _)| parse_time(&text(h, id)).ok().as_deref() != cfg[k].as_str())
+}
+pub unsafe fn reset_times(h: HWND, e: &Engine) {
+    for (id, k, _, _) in TIME_FIELDS {
+        label(h, id, e.cfg[k].as_str().unwrap());
     }
-    for (toggle, field, enabled, minutes, name) in [
-        (41, 24, "reminder_enabled", "reminder_minutes", "锁屏"),
-        (
-            42,
-            29,
-            "cutoff_reminder_enabled",
-            "cutoff_reminder_minutes",
-            "截止",
-        ),
-    ] {
-        let on = text(h, toggle) == "1";
-        c[enabled] = json!(on);
-        if !on && c[minutes] == 0 {
-            c[minutes] = json!(1);
-        }
-        if on {
-            let value = lead_minutes(&text(h, field))
-                .ok_or_else(|| format!("{name}提醒可填 1～120 分钟"))?;
-            c[minutes] = json!(value);
-        }
+    summary(h, e)
+}
+pub unsafe fn form(h: HWND, e: &Engine, now: NaiveDateTime) -> Result<Value> {
+    let mut c = e.cfg.clone();
+    for (id, k, _, _) in TIME_FIELDS {
+        c[k] = json!(parse_time(&text(h, id))?);
     }
-
-    c["autostart"] = json!(text(h, 25) == "1");
-    policy::validate(&mut c, false)?;
+    e.validate_plan(&c, now)?;
+    c["enabled"] = json!(true);
+    c["keyboard_guard"] = json!(true);
     Ok(c)
 }
-pub unsafe fn summary(h: HWND, cfg: &Value) {
-    for (field, toggle, error) in [(24, 41, 47), (29, 42, 48)] {
-        let invalid = text(h, toggle) == "1" && lead_minutes(&text(h, field)).is_none();
-        label(
-            h,
-            error,
-            if invalid && GetFocus() != GetDlgItem(h, field) {
-                "可填 1～120 分钟"
-            } else {
-                ""
-            },
-        );
-    }
-
+pub unsafe fn summary(h: HWND, e: &Engine) {
+    let now = Local::now().naive_local();
+    let locked = e.locked(now);
+    label(h, 43, "结束时间（次日）");
     label(
         h,
-        43,
-        if text(h, 22) < text(h, 21) {
-            "结束时间（次日）"
+        26,
+        if e.enabled() {
+            "保存计划"
         } else {
-            "结束时间"
+            "启用计划"
         },
     );
-    if IsWindowEnabled(GetDlgItem(h, 21)) != 0 {
-        let b = text(h, 22);
-        let d = text(h, 23);
+    if !locked {
         label(
             h,
             27,
-            &format!(
-                "截止后至{} {b}，不能调整时间、停用或退出。",
-                if b < d { "次日" } else { "" }
-            ),
+            if e.edit_day(now) > now.date() {
+                "本次已放行，修改将从明天的计划开始生效。"
+            } else {
+                "截止后不可调整计划、停用或退出，成功解锁后可提前调整。"
+            },
         );
     }
-    match form(h, cfg) {
-        Ok(c) => {
-            label(h, 28, "");
-            label(
-                h,
-                26,
-                if cfg == &c {
-                    "已保存"
-                } else if cfg["enabled"] == true {
-                    "保存修改"
-                } else {
-                    "保存并启用"
-                },
-            );
-            EnableWindow(GetDlgItem(h, 26), (&c != cfg) as i32);
-        }
-        Err(msg) => {
-            label(
-                h,
-                28,
-                if msg.contains("提醒可填") {
-                    ""
-                } else {
-                    &msg
-                },
-            );
-            EnableWindow(GetDlgItem(h, 26), 0);
+    let changed = dirty(h, &e.cfg);
+    let error = if !locked && (changed || !e.enabled()) {
+        form(h, e, now).err()
+    } else {
+        None
+    };
+    let ready = !locked && (changed || !e.enabled()) && error.is_none();
+    if (IsWindowEnabled(GetDlgItem(h, 26)) != 0) != ready {
+        EnableWindow(GetDlgItem(h, 26), ready as i32);
+    }
+    if changed || text(h, 28) != "计划已保存" {
+        let editing = TIME_FIELDS
+            .iter()
+            .any(|&(id, _, _, _)| GetFocus() == GetDlgItem(h, id));
+        label(
+            h,
+            28,
+            if editing {
+                ""
+            } else {
+                error.as_deref().unwrap_or("")
+            },
+        );
+    }
+}
+pub fn picker_range(
+    e: &Engine,
+    now: NaiveDateTime,
+    id: i32,
+    start: i64,
+    end: i64,
+    cut: i64,
+) -> (i64, i64) {
+    let future = (now - e.edit_day(now).and_hms_opt(0, 0, 0).unwrap())
+        .num_seconds()
+        .div_euclid(60)
+        + 1;
+    match id {
+        21 => (future.max(cut + 1).max(end + 1), 1439),
+        22 => (0, cut.min(start) - 1),
+        _ => (future.max(end + 1), start - 1),
+    }
+}
+pub unsafe fn picker_limits(h: HWND, p: HWND, e: &Engine) {
+    let get = |id, k| {
+        parse_time(&text(h, id))
+            .and_then(|s| policy::minutes(&s))
+            .unwrap_or_else(|_| e.time(k))
+    };
+    let (lo, hi) = picker_range(
+        e,
+        Local::now().naive_local(),
+        GetWindowLongPtrW(p, GWLP_USERDATA) as i32,
+        get(21, "start"),
+        get(22, "end"),
+        get(23, "cutoff"),
+    );
+    let hour = text(p, 65).parse::<i64>().unwrap_or(0) * 60;
+    let value = hour + text(p, 66).parse::<i64>().unwrap_or(0);
+    for i in (110..=145).chain([69]) {
+        let enabled = match i {
+            69 => (lo..=hi).contains(&value),
+            110..=133 => {
+                let a = (i - 110) as i64 * 60;
+                a <= hi && a + 59 >= lo && lo <= hi
+            }
+            _ => (lo..=hi).contains(&(hour + (i - 134) as i64 * 5)),
+        };
+        let b = GetDlgItem(p, i);
+        if (IsWindowEnabled(b) != 0) != enabled {
+            EnableWindow(b, enabled as i32);
         }
     }
 }
@@ -511,11 +553,11 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     add(48, "", 611, 572, 200, 31)?;
     switch(25, "autostart", 290, 647)?;
     add(28, "", 501, 641, 318, 38)?;
-    add(26, "保存并启用", 826, 636, 146, 48)?;
+    add(26, "启用计划", 826, 636, 146, 48)?;
     page(h, 1);
-    summary(h, &e.cfg);
+    summary(h, e);
     let now = Local::now().naive_local();
-    home(h, e, now, false, e.active(now, "cutoff"));
+    home(h, e, now, false, e.locked(now));
     Ok(h)
 }
 

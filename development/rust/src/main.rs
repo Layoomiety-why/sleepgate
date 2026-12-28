@@ -185,7 +185,7 @@ impl App {
             });
         if h == self.h {
             let t = Local::now().naive_local();
-            home(h, &self.e, t, false, self.e.active(t, "cutoff"));
+            home(h, &self.e, t, false, self.e.locked(t));
         }
         ShowWindow(h, SW_RESTORE);
         SetForegroundWindow(h);
@@ -255,7 +255,14 @@ impl App {
         }
 
         let end = self.e.next(t, "end");
-        let locked = self.e.active(t, "cutoff");
+        let locked = self.e.locked(t);
+        if !self.popup.is_null() && GetWindowLongPtrW(self.popup, GWLP_USERDATA) != 7 {
+            if locked {
+                self.dismiss();
+            } else {
+                picker_limits(self.h, self.popup, &self.e);
+            }
+        }
         if !self.screens.is_empty() {
             let retry = self.e.retry(epoch);
             VIEW.with_borrow_mut(|v| {
@@ -306,6 +313,9 @@ impl App {
         }
         if IsWindowVisible(self.h) != 0 {
             home(self.h, &self.e, t, blocked, locked);
+            if current(self.h) == 2 {
+                summary(self.h, &self.e);
+            }
         }
         result.map(|_| ())
     }
@@ -345,18 +355,24 @@ impl App {
                         label(owner, 65, &next[..2]);
                         label(owner, 66, &next[3..]);
                     }
+                    picker_limits(h, owner, &self.e);
                     for i in 110..=145 {
                         InvalidateRect(GetDlgItem(owner, i), null(), 0);
                     }
                 }
                 69 => {
+                    picker_limits(h, owner, &self.e);
+                    if IsWindowEnabled(GetDlgItem(owner, 69)) == 0 {
+                        self.dismiss();
+                        return Ok(());
+                    }
                     let s = format!("{}:{}", text(owner, 65), text(owner, 66));
                     self.dismiss();
-                    if self.e.active(t, "cutoff") {
+                    if self.e.locked(t) {
                         return Err("计划已锁定".into());
                     }
                     label(h, field, &s);
-                    summary(h, &self.e.cfg);
+                    summary(h, &self.e);
                     label(h, 6, "");
                 }
                 100 | 68 => self.dismiss(),
@@ -368,6 +384,7 @@ impl App {
             return Ok(());
         }
         match id {
+            14 if self.e.locked(t) => return Ok(()),
             1..=2 | 14 => {
                 page(h, if id == 14 { 2 } else { id });
                 if IsWindowVisible(h) == 0 {
@@ -383,57 +400,83 @@ impl App {
                 if id == 9 {
                     PostQuitMessage(0)
                 } else {
-                    summary(h, &self.e.cfg);
+                    summary(h, &self.e);
                     label(h, 6, "已停用计划，其他设置已保留。")
                 }
             }
-            44..=46 if self.popup.is_null() && !self.e.active(t, "cutoff") => {
+            44..=46 if self.popup.is_null() && !self.e.locked(t) => {
                 let (_, k, _, _) = TIME_FIELDS[(id - 44) as usize];
                 self.popup = picker(h, id - 23, self.e.cfg[k].as_str().unwrap())?;
+                picker_limits(h, self.popup, &self.e);
             }
             21..=23 if a >> 16 == EN_SETFOCUS as usize => {
                 SendMessageW(GetDlgItem(h, id), EM_SETSEL as _, 0, -1);
             }
-            21..=23 if a >> 16 == EN_CHANGE as usize => {
-                if !self.e.active(t, "cutoff") {
-                    let ready = form(h, &self.e.cfg).is_ok_and(|c| c != self.e.cfg);
-                    EnableWindow(GetDlgItem(h, 26), ready as i32);
-                    if ready {
-                        label(
-                            h,
-                            26,
-                            if self.e.enabled() {
-                                "保存修改"
-                            } else {
-                                "保存并启用"
-                            },
-                        );
-                    }
-                }
-            }
+            21..=23 if a >> 16 == EN_CHANGE as usize => summary(h, &self.e),
             21..=23 if a >> 16 == EN_KILLFOCUS as usize => {
                 if let Ok(value) = parse_time(&text(h, id)) {
                     label(h, id, &value)
                 }
-                summary(h, &self.e.cfg);
+                summary(h, &self.e);
             }
-            24 | 29 if matches!((a >> 16) as u32, EN_CHANGE | EN_SETFOCUS | EN_KILLFOCUS) => {
-                summary(h, &self.e.cfg);
-                label(h, 6, "");
+            24 | 29 if a >> 16 == EN_SETFOCUS as usize => {
+                label(h, if id == 24 { 47 } else { 48 }, "")
+            }
+            24 | 29 if a >> 16 == EN_KILLFOCUS as usize => {
+                let (key, flag, err) = if id == 24 {
+                    ("reminder_minutes", "reminder_enabled", 47)
+                } else {
+                    ("cutoff_reminder_minutes", "cutoff_reminder_enabled", 48)
+                };
+                if self.e.cfg[flag] != true {
+                    return Ok(());
+                }
+                if let Some(value) = lead_minutes(&text(h, id)) {
+                    label(h, err, "");
+                    if self.e.cfg[key] != value {
+                        let mut c = self.e.cfg.clone();
+                        c[key] = json!(value);
+                        if let Err(msg) = self.e.save(c, t) {
+                            label(h, id, &self.e.cfg[key].to_string());
+                            return Err(msg);
+                        }
+                    }
+                    label(h, id, &value.to_string());
+                } else {
+                    label(h, err, "可填 1～120 分钟");
+                }
             }
             25 | 41 | 42 => {
-                label(h, id, if text(h, id) == "1" { "0" } else { "1" });
+                let key = match id {
+                    25 => "autostart",
+                    41 => "reminder_enabled",
+                    _ => "cutoff_reminder_enabled",
+                };
+                let mut c = self.e.cfg.clone();
+                let on = c[key] != true;
+                c[key] = json!(on);
+                save_settings(&mut self.e, c, self.sandbox)?;
+                label(h, id, if on { "1" } else { "0" });
                 if id != 25 {
-                    reminder_fields(h);
+                    let (field, k, err) = if id == 41 {
+                        (24, "reminder_minutes", 47)
+                    } else {
+                        (29, "cutoff_reminder_minutes", 48)
+                    };
+                    label(h, field, &self.e.cfg[k].to_string());
+                    label(h, err, "");
+                    refresh_reminder(h, id);
                 }
-                summary(h, &self.e.cfg);
-                label(h, 6, "");
             }
             26 => {
-                let c = form(h, &self.e.cfg)?;
-                save_settings(&mut self.e, c, self.sandbox)?;
-                summary(h, &self.e.cfg);
-                label(h, 6, "设置已保存。")
+                if self.e.enabled() && !dirty(h, &self.e.cfg) {
+                    return Ok(());
+                }
+                let c = form(h, &self.e, t)?;
+                self.e.save(c, t)?;
+                reset_times(h, &self.e);
+                label(h, 28, "计划已保存");
+                SetTimer(h, 2, 2000, None);
             }
             19 if self.screens.is_empty() => self.open(true)?,
             7 if self.popup.is_null() && self.screens.is_empty() => {
@@ -475,6 +518,7 @@ impl App {
             }
             100 if owner == h => {
                 if self.tray || self.sandbox {
+                    reset_times(h, &self.e);
                     ShowWindow(h, SW_HIDE);
                 } else {
                     return Err("托盘不可用，请最小化窗口".into());
@@ -514,7 +558,13 @@ impl App {
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             let parent = GetAncestor(m.hwnd, GA_ROOT);
-            let result = if m.message == WM_TIMER && m.hwnd == self.h {
+            let result = if m.message == WM_TIMER && m.hwnd == self.h && m.wParam == 2 {
+                KillTimer(self.h, 2);
+                if text(self.h, 28) == "计划已保存" {
+                    label(self.h, 28, "");
+                }
+                Ok(())
+            } else if m.message == WM_TIMER && m.hwnd == self.h {
                 if WaitForSingleObject(self.event, 0) == 0 {
                     self.show()
                 }
@@ -603,7 +653,7 @@ impl App {
                             if hours { 0 } else { 3 },
                             if hours { 2 } else { 5 },
                         );
-                        summary(self.h, &self.e.cfg);
+                        summary(self.h, &self.e);
                     }
                 }
                 Ok(())

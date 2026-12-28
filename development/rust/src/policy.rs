@@ -235,7 +235,67 @@ impl Engine {
         }
     }
     pub fn active(&self, now: Time, k: &str) -> bool {
-        self.enabled() && self.next(now, "end") < self.next(now, k)
+        let next = self.next(now, k);
+        self.enabled()
+            && self.next(now, "end") < next
+            && (next - Duration::days(1)).date() >= self.first_day()
+    }
+    fn first_day(&self) -> NaiveDate {
+        self.cfg["effective_day"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(NaiveDate::MIN)
+    }
+    pub fn released(&self, now: Time) -> bool {
+        self.active(now, "start")
+            && self.state["released_window"]
+                == format!(
+                    "{}/{}",
+                    iso(self.next(now, "start") - Duration::days(1)),
+                    iso(self.next(now, "end"))
+                )
+    }
+    pub fn locked(&self, now: Time) -> bool {
+        self.active(now, "cutoff") && !self.released(now)
+    }
+    pub fn edit_day(&self, now: Time) -> NaiveDate {
+        // Keep the next cycle even if the user disables and re-enables after release.
+        let mut day = now.date().max(self.first_day());
+        if let Some((start, end)) = self.state["released_window"]
+            .as_str()
+            .and_then(|s| s.split_once('/'))
+        {
+            if let (Ok(a), Ok(b)) = (start.parse::<Time>(), end.parse::<Time>()) {
+                if a <= now && now < b {
+                    day = day.max(a.date() + Duration::days(1));
+                }
+            }
+        }
+        day
+    }
+    pub fn validate_plan(&self, c: &Value, now: Time) -> Result<()> {
+        if self.locked(now) {
+            return Err("计划已锁定".into());
+        }
+        let at = |k: &str| minutes(c[k].as_str().unwrap_or(""));
+        let (a, b, d) = (at("start")?, at("end")?, at("cutoff")?);
+        let day = self.edit_day(now).and_hms_opt(0, 0, 0).unwrap();
+        if day + Duration::minutes(a) <= now {
+            return Err("开始时间须晚于当前时间".into());
+        }
+        if day + Duration::minutes(d) <= now {
+            return Err("修改截止须晚于当前时间".into());
+        }
+        if b >= a {
+            return Err("次日结束时间须早于开始时间".into());
+        }
+        if d <= b {
+            return Err("修改截止须晚于锁屏结束时间".into());
+        }
+        if d >= a {
+            return Err("修改截止须早于锁屏开始时间".into());
+        }
+        Ok(())
     }
     pub fn recent(&self, now: Time) -> usize {
         let mut date = self.next(now, "start").date();
@@ -268,7 +328,7 @@ impl Engine {
     }
     // Only these five preferences may change while the schedule is protected.
     pub fn check_changes(&self, c: &Value, now: Time) -> Result<()> {
-        if !self.active(now, "cutoff") {
+        if !self.locked(now) {
             return Ok(());
         }
         let mut allowed = self.cfg.clone();
@@ -294,7 +354,25 @@ impl Engine {
         let mut off = self.cfg.clone();
         off["enabled"] = json!(false);
         let disable = c == off;
-        validate(&mut c, disable)?;
+        let plan = c["enabled"] == true
+            && (!self.enabled()
+                || ["start", "end", "cutoff"]
+                    .iter()
+                    .any(|k| c[*k] != self.cfg[*k]));
+        if plan {
+            self.validate_plan(&c, now)?;
+            c["effective_day"] = json!(self.edit_day(now).to_string());
+        }
+        let legacy = ["reminder_minutes", "cutoff_reminder_minutes"]
+            .iter()
+            .any(|k| c[*k] == 0 && self.cfg[*k] == 0);
+        if ["reminder_minutes", "cutoff_reminder_minutes"]
+            .iter()
+            .any(|k| c[*k] == 0 && self.cfg[*k] != 0)
+        {
+            return Err("可填 1～120 分钟".into());
+        }
+        validate(&mut c, disable || legacy)?;
         atomic(&self.dir.join("config.json"), &c)?;
         self.cfg = c;
         Ok(())
