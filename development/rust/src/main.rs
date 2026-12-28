@@ -23,7 +23,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::{LibraryLoader::GetModuleHandleW, Threading::*},
     UI::{
-        Controls::{EM_SETLIMITTEXT, EM_SETSEL},
+        Controls::{EM_GETSEL, EM_SETLIMITTEXT, EM_SETSEL},
         HiDpi::*,
         Input::KeyboardAndMouse::*,
         Shell::*,
@@ -72,6 +72,24 @@ unsafe fn window(
 // Keep synchronous window callbacks independent of mutable application state.
 unsafe extern "system" fn proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
     match m {
+        WM_LBUTTONDOWN if !GetDlgItem(h, 21).is_null() => {
+            // Blank space should commit an edit just like tabbing to a different control.
+            SetFocus(h);
+            0
+        }
+        WM_ACTIVATE
+            if a & 0xffff == WA_INACTIVE as usize
+                && (21..=23).contains(&GetWindowLongPtrW(h, GWLP_USERDATA)) =>
+        {
+            PostMessageW(h, ACTION, 69, 0);
+            0
+        }
+        WM_CTLCOLOREDIT if (21..=23).contains(&GetDlgCtrlID(b as HWND)) => {
+            SetTextColor(a as _, theme::rgb(theme::INK));
+            SetBkColor(a as _, theme::rgb(theme::FIELD));
+            SetDCBrushColor(a as _, theme::rgb(theme::FIELD));
+            GetStockObject(DC_BRUSH) as _
+        }
         WM_COMMAND | WM_CLOSE | WM_DISPLAYCHANGE | TRAY => {
             PostMessageW(
                 h,
@@ -185,8 +203,9 @@ impl App {
         VIEW.set(Default::default());
     }
     unsafe fn open(&mut self, preview: bool) -> Result<()> {
+        let hits = self.e.recent(Local::now().naive_local());
         let target = if preview {
-            policy::password()?
+            policy::challenge(hits)?
         } else {
             self.e.challenge.clone()
         };
@@ -195,6 +214,7 @@ impl App {
         self.preview = preview;
         VIEW.set(overlay::View {
             preview,
+            hits,
             target,
             ..Default::default()
         });
@@ -223,7 +243,11 @@ impl App {
             .as_ref()
             .copied()
             .unwrap_or_else(|_| self.e.active(t, "start"));
-        if blocked && (self.screens.is_empty() || self.preview) {
+        if blocked
+            && (self.screens.is_empty()
+                || self.preview
+                || VIEW.with_borrow(|v| v.target.len() != self.e.challenge.len()))
+        {
             self.open(false)?
         }
         if !blocked && !self.preview && !self.screens.is_empty() {
@@ -239,6 +263,9 @@ impl App {
                     v.target = self.e.challenge.clone();
                     v.typed.clear();
                     v.pos = 0
+                }
+                if !v.preview {
+                    v.hits = self.e.recent(t);
                 }
                 v.status = if result.is_err() {
                     "状态写入失败，正在重试".into()
@@ -298,15 +325,29 @@ impl App {
                 return Ok(());
             }
             match id {
-                61..=64 => {
-                    let target = if id % 2 == 1 { 65 } else { 66 };
-                    let value = text(owner, target).parse::<i32>().map_err(|_| "时间无效")?;
-                    let next = (value + if id < 63 { 1 } else { -1 }).rem_euclid(if target == 65 {
-                        24
+                61..=64 | 110..=145 => {
+                    if id >= 110 {
+                        let value = if id < 134 { id - 110 } else { (id - 134) * 5 };
+                        label(
+                            owner,
+                            if id < 134 { 65 } else { 66 },
+                            &format!("{value:02}"),
+                        );
                     } else {
-                        60
-                    });
-                    label(owner, target, &format!("{next:02}"));
+                        let s = format!("{}:{}", text(owner, 65), text(owner, 66));
+                        let delta = match id {
+                            61 => 60,
+                            62 => 1,
+                            63 => -60,
+                            _ => -1,
+                        };
+                        let next = adjust_time(&s, delta)?;
+                        label(owner, 65, &next[..2]);
+                        label(owner, 66, &next[3..]);
+                    }
+                    for i in 110..=145 {
+                        InvalidateRect(GetDlgItem(owner, i), null(), 0);
+                    }
                 }
                 69 => {
                     let s = format!("{}:{}", text(owner, 65), text(owner, 66));
@@ -314,11 +355,6 @@ impl App {
                     if self.e.active(t, "cutoff") {
                         return Err("计划已锁定".into());
                     }
-                    let mut c = self.e.cfg.clone();
-                    for (i, k) in [(21, "start"), (22, "end"), (23, "cutoff")] {
-                        c[k] = json!(if i == field { s.clone() } else { text(h, i) })
-                    }
-                    policy::validate(&mut c, false)?;
                     label(h, field, &s);
                     summary(h, &self.e.cfg);
                     label(h, 6, "");
@@ -326,6 +362,9 @@ impl App {
                 100 | 68 => self.dismiss(),
                 _ => {}
             }
+            return Ok(());
+        }
+        if owner != h && !self.screens.contains(&owner) {
             return Ok(());
         }
         match id {
@@ -348,10 +387,37 @@ impl App {
                     label(h, 6, "已停用计划，其他设置已保留。")
                 }
             }
-            21..=23 if self.popup.is_null() && !self.e.active(t, "cutoff") => {
-                self.popup = picker(h, id)?;
+            44..=46 if self.popup.is_null() && !self.e.active(t, "cutoff") => {
+                let (_, k, _, _) = TIME_FIELDS[(id - 44) as usize];
+                self.popup = picker(h, id - 23, self.e.cfg[k].as_str().unwrap())?;
             }
-            24 | 29 if a >> 16 == EN_CHANGE as usize => {
+            21..=23 if a >> 16 == EN_SETFOCUS as usize => {
+                SendMessageW(GetDlgItem(h, id), EM_SETSEL as _, 0, -1);
+            }
+            21..=23 if a >> 16 == EN_CHANGE as usize => {
+                if !self.e.active(t, "cutoff") {
+                    let ready = form(h, &self.e.cfg).is_ok_and(|c| c != self.e.cfg);
+                    EnableWindow(GetDlgItem(h, 26), ready as i32);
+                    if ready {
+                        label(
+                            h,
+                            26,
+                            if self.e.enabled() {
+                                "保存修改"
+                            } else {
+                                "保存并启用"
+                            },
+                        );
+                    }
+                }
+            }
+            21..=23 if a >> 16 == EN_KILLFOCUS as usize => {
+                if let Ok(value) = parse_time(&text(h, id)) {
+                    label(h, id, &value)
+                }
+                summary(h, &self.e.cfg);
+            }
+            24 | 29 if matches!((a >> 16) as u32, EN_CHANGE | EN_SETFOCUS | EN_KILLFOCUS) => {
                 summary(h, &self.e.cfg);
                 label(h, 6, "");
             }
@@ -378,12 +444,17 @@ impl App {
                     return self.tick();
                 }
                 if id == 81 {
-                    let target = policy::password()?;
+                    let hits = VIEW.with_borrow(|v| v.hits);
+                    if hits >= 4 || VIEW.with_borrow(|v| v.target.is_empty()) {
+                        return self.tick();
+                    }
+                    let target = policy::challenge(hits)?;
                     if !self.preview {
                         self.e.challenge = target.clone()
                     }
                     VIEW.set(overlay::View {
                         preview: self.preview,
+                        hits,
                         target,
                         ..Default::default()
                     });
@@ -392,7 +463,8 @@ impl App {
                     self.show();
                 } else {
                     let input = VIEW.with_borrow(|v| v.typed.clone());
-                    if input.len() == 64
+                    if !input.is_empty()
+                        && input.len() == self.e.challenge.len()
                         && self
                             .e
                             .unlock(&input, t, now.timestamp_millis() as f64 / 1000.)?
@@ -480,18 +552,61 @@ impl App {
                 && (m.message == WM_MOUSEWHEEL
                     || (m.message == WM_KEYDOWN && matches!(m.wParam, 13 | 27 | 38 | 40)))
             {
-                let minute = matches!(GetDlgCtrlID(m.hwnd), 62 | 64 | 66);
+                let minute = !matches!(GetDlgCtrlID(m.hwnd), 65 | 110..=133);
                 let up = if m.message == WM_MOUSEWHEEL {
                     ((m.wParam >> 16) as i16) > 0
                 } else {
                     m.wParam == 38
                 };
                 let id = match (m.message, m.wParam) {
-                    (WM_KEYDOWN, 13) => 69,
+                    (WM_KEYDOWN, 13) => match GetDlgCtrlID(m.hwnd) {
+                        i @ (62 | 64 | 68 | 110..=145) => i as usize,
+                        _ => 69,
+                    },
                     (WM_KEYDOWN, 27) => 68,
                     _ => 61 + minute as usize + if up { 0 } else { 2 },
                 };
                 self.action(parent, id, 0)
+            } else if parent == self.h
+                && m.message == WM_KEYDOWN
+                && m.wParam == 13
+                && matches!(GetDlgCtrlID(m.hwnd), 24 | 29)
+            {
+                SetFocus(GetDlgItem(
+                    self.h,
+                    if GetDlgCtrlID(m.hwnd) == 24 { 41 } else { 42 },
+                ));
+                Ok(())
+            } else if parent == self.h
+                && m.message == WM_KEYDOWN
+                && (21..=23).contains(&GetDlgCtrlID(m.hwnd))
+                && matches!(m.wParam, 13 | 27 | 38 | 40)
+            {
+                let field = GetDlgCtrlID(m.hwnd);
+                if m.wParam == 13 || m.wParam == 27 {
+                    if m.wParam == 27 {
+                        let (_, k, _, _) = TIME_FIELDS[(field - 21) as usize];
+                        label(self.h, field, self.e.cfg[k].as_str().unwrap());
+                    }
+                    SetFocus(GetDlgItem(self.h, field + 23));
+                } else {
+                    let hours = SendMessageW(m.hwnd, EM_GETSEL as _, 0, 0) & 65535 < 3;
+                    let delta = if hours { 60 } else { 1 };
+                    if let Ok(s) = adjust_time(
+                        &text(self.h, field),
+                        if m.wParam == 38 { delta } else { -delta },
+                    ) {
+                        label(self.h, field, &s);
+                        SendMessageW(
+                            m.hwnd,
+                            EM_SETSEL as _,
+                            if hours { 0 } else { 3 },
+                            if hours { 2 } else { 5 },
+                        );
+                        summary(self.h, &self.e.cfg);
+                    }
+                }
+                Ok(())
             } else if self.screens.contains(&parent)
                 && (matches!(m.message, WM_CHAR | WM_KEYDOWN)
                     || m.message == WM_LBUTTONDOWN && parent == m.hwnd)

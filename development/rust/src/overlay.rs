@@ -3,6 +3,7 @@ use std::cell::RefCell;
 #[derive(Default)]
 pub struct View {
     pub preview: bool,
+    pub hits: usize,
     pub target: Vec<u8>,
     pub typed: Vec<u8>,
     pub pos: usize,
@@ -10,22 +11,31 @@ pub struct View {
     pub status: String,
 }
 thread_local! {pub static VIEW:RefCell<View>=RefCell::default();}
+fn geometry(width: i32, height: i32, dpi: i32, len: usize) -> (i32, i32, i32, usize) {
+    let mut cols = 64;
+    while cols > 16 && width < (cols + cols / 8 + 2) * 10 {
+        cols /= 2;
+    }
+    let lines = len as i32 / cols;
+    let unit = (dpi * 20 / 96)
+        .min(height / (5 * lines + 22))
+        .min(width * 91 / 100 / (cols + cols / 8 + 2))
+        .max(1);
+    (
+        (width - unit * (cols + cols / 8 - 1)) / 2,
+        (height - unit * lines * 5) / 2 + unit * 2,
+        unit,
+        cols as usize,
+    )
+}
 pub unsafe fn layout(h: HWND) -> (i32, i32, i32, usize) {
     let mut r = zeroed();
     GetClientRect(h, &mut r);
-    let mut unit = (GetDpiForWindow(h) as i32 * 20 / 96).max(12);
-    let mut cols = 64;
-    while cols > 8 && (unit * 2 / 3).max(12) * (cols + cols / 8 + 2) > r.right {
-        cols /= 2
-    }
-    unit = unit
-        .min((r.bottom / (64 / cols * 5 + 22)).max(7))
-        .min((r.right * 78 / 100 / (cols + cols / 8 + 2)).max(10));
-    (
-        (r.right - unit * (cols + cols / 8 - 1)) / 2,
-        (r.bottom - unit * (64 / cols * 5)) / 2 + unit * 2,
-        unit,
-        cols as usize,
+    geometry(
+        r.right,
+        r.bottom,
+        GetDpiForWindow(h) as i32,
+        VIEW.with_borrow(|v| v.target.len()),
     )
 }
 fn cell(l: (i32, i32, i32, usize), i: usize) -> (i32, i32) {
@@ -84,10 +94,43 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
             DT_CENTER,
         );
         line(&v.status, y - 4 * u, u, 0xd6e5ff, false, DT_CENTER);
-        line("本次口令 · 64 位", y - 2 * u, u * 4 / 5, 0xc9dbff, false, 0);
+        let len = v.target.len();
+        if len == 0 {
+            if v.hits >= 4 {
+                line(
+                    "本次时段无法提前解锁",
+                    y - u,
+                    u * 5 / 4,
+                    CREAM,
+                    true,
+                    DT_CENTER,
+                );
+                line(
+                    &format!("前 7 天已解锁 {} 次，时段结束后自动恢复。", v.hits),
+                    y + 2 * u,
+                    u * 4 / 5,
+                    PALE,
+                    false,
+                    DT_CENTER,
+                );
+            }
+            return;
+        }
+        line(
+            &format!(
+                "前 7 天解锁 {} 次   ·   本次 {} 行，每行 64 位",
+                v.hits,
+                len / 64
+            ),
+            y - 2 * u,
+            u * 4 / 5,
+            0xc9dbff,
+            false,
+            0,
+        );
         let face = font(u * 3 / 2, "Consolas", 500);
         let old = SelectObject(dc, face);
-        for row in 0..64 / n {
+        for row in 0..len / n {
             let (_, top) = cell(l, row * n);
             rect(
                 dc,
@@ -134,10 +177,10 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
                     None => 0x627da9,
                 },
             );
-            if v.pos == i || v.pos == 64 && i == 63 {
+            if v.pos == i || v.pos == len && i + 1 == len {
                 rect(
                     dc,
-                    x - 2 + if v.pos == 64 { u } else { 0 },
+                    x - 2 + if v.pos == len { u } else { 0 },
                     y + 2 * u + u / 4,
                     2,
                     3 * u / 2,
@@ -148,9 +191,23 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
         }
         SelectObject(dc, old);
         DeleteObject(face);
-        let bottom = y + 5 * u * (64 / n) as i32;
+        let bottom = y + 5 * u * (len / n) as i32;
+        let complete = v
+            .typed
+            .chunks_exact(64)
+            .zip(v.target.chunks_exact(64))
+            .filter(|(a, b)| a == b)
+            .count();
         line(
-            &format!("{}  {} / 64", v.note, v.typed.len()),
+            &format!("已完成 {} / {} 行", complete, len / 64),
+            bottom - u / 2,
+            u * 4 / 5,
+            0xc9dbff,
+            false,
+            0,
+        );
+        line(
+            &format!("{}  {} / {} 位", v.note, v.typed.len(), len),
             bottom - u / 2,
             u * 4 / 5,
             0xc9dbff,
@@ -172,47 +229,56 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
     });
 }
 pub unsafe fn input(h: HWND, msg: u32, key: usize, lp: isize) -> usize {
-    VIEW.with_borrow_mut(|v| {
-        match msg {
-            WM_LBUTTONDOWN => {
-                let l = layout(h);
-                let (x, y) = ((lp & 65535) as i32, (lp >> 16) as i32);
-                for i in 0..64 {
-                    let (a, b) = cell(l, i);
-                    if (a..a + l.2).contains(&x) && (b..b + 4 * l.2).contains(&y) {
-                        v.pos = i.min(v.typed.len())
-                    }
+    let l = layout(h);
+    VIEW.with_borrow_mut(|v| edit(v, l, msg, key, lp))
+}
+fn edit(v: &mut View, l: (i32, i32, i32, usize), msg: u32, key: usize, lp: isize) -> usize {
+    if v.target.is_empty() {
+        return if v.preview && msg == WM_CHAR && key == 13 {
+            80
+        } else {
+            0
+        };
+    }
+    match msg {
+        WM_LBUTTONDOWN => {
+            let (x, y) = ((lp & 65535) as i32, (lp >> 16) as i32);
+            for i in 0..v.target.len() {
+                let (a, b) = cell(l, i);
+                if (a..a + l.2).contains(&x) && (b..b + 4 * l.2).contains(&y) {
+                    v.pos = i.min(v.typed.len())
                 }
             }
-            WM_CHAR if key == 13 => return 80,
-            WM_CHAR if (33..=126).contains(&key) && v.pos < 64 => {
-                if v.pos == v.typed.len() {
-                    v.typed.push(key as u8)
-                } else {
-                    v.typed[v.pos] = key as u8
-                }
-                v.pos += 1
-            }
-            WM_KEYDOWN => match key {
-                8 if v.pos > 0 => {
-                    v.pos -= 1;
-                    v.typed.remove(v.pos);
-                }
-                46 if v.pos < v.typed.len() => {
-                    v.typed.remove(v.pos);
-                }
-                37 => v.pos = v.pos.saturating_sub(1),
-                39 => v.pos = (v.pos + 1).min(v.typed.len()),
-                36 => v.pos = 0,
-                35 => v.pos = v.typed.len(),
-                _ => {}
-            },
-            _ => {}
         }
-        0
-    })
+        WM_CHAR if key == 13 => return 80,
+        WM_CHAR if (33..=126).contains(&key) && v.pos < v.target.len() => {
+            if v.pos == v.typed.len() {
+                v.typed.push(key as u8)
+            } else {
+                v.typed[v.pos] = key as u8
+            }
+            v.pos += 1
+        }
+        WM_KEYDOWN => match key {
+            8 if v.pos > 0 => {
+                v.pos -= 1;
+                v.typed.remove(v.pos);
+            }
+            46 if v.pos < v.typed.len() => {
+                v.typed.remove(v.pos);
+            }
+            37 => v.pos = v.pos.saturating_sub(1),
+            39 => v.pos = (v.pos + 1).min(v.typed.len()),
+            36 => v.pos = 0,
+            35 => v.pos = v.typed.len(),
+            _ => {}
+        },
+        _ => {}
+    }
+    0
 }
 pub unsafe fn create(preview: bool) -> Result<Vec<HWND>> {
+    let len = VIEW.with_borrow(|v| v.target.len());
     let mut screens = vec![];
     for r in monitors() {
         let h = window(
@@ -232,7 +298,11 @@ pub unsafe fn create(preview: bool) -> Result<Vec<HWND>> {
             return Err(error());
         }
         let (left, y, u, n) = layout(h);
-        let top = y + 5 * u * (64 / n) as i32 + u;
+        let top = if len == 0 {
+            y + 4 * u
+        } else {
+            y + 5 * u * (len / n) as i32 + u
+        };
         let mid = (r.right - r.left) / 2;
         for (id, label, x, width) in [
             (81, "换一组", r.right - r.left - left - 5 * u, 5 * u),
@@ -247,6 +317,9 @@ pub unsafe fn create(preview: bool) -> Result<Vec<HWND>> {
                 12 * u,
             ),
         ] {
+            if len == 0 && (!preview || id == 81) {
+                continue;
+            }
             let b = control(
                 h,
                 id,
@@ -278,4 +351,57 @@ pub unsafe fn create(preview: bool) -> Result<Vec<HWND>> {
     SetForegroundWindow(screens[0]);
     SetFocus(screens[0]);
     Ok(screens)
+}
+
+#[test]
+fn overlay_bounds() {
+    for (w, h) in [
+        (800, 600),
+        (1024, 768),
+        (1366, 768),
+        (1920, 1080),
+        (3840, 2160),
+        (720, 1280),
+        (480, 960),
+    ] {
+        for dpi in [96, 120, 144, 168, 192] {
+            for len in [0, 64, 128, 256, 512] {
+                let l = geometry(w, h, dpi, len);
+                let (x, y, u, n) = l;
+                assert!(x > u / 2 && y >= 12 * u);
+                assert!(y + 5 * u * (len / n) as i32 + 7 * u <= h);
+                for i in 0..len {
+                    let (a, b) = cell(l, i);
+                    assert!(a >= 0 && a + u <= w && b + 4 * u <= h);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn edit_across_rows() {
+    let l = geometry(1366, 768, 96, 512);
+    let mut v = View {
+        target: policy::challenge(3).unwrap(),
+        ..Default::default()
+    };
+    for i in 0..512 {
+        let key = v.target[i] as usize;
+        edit(&mut v, l, WM_CHAR, key, 0);
+    }
+    assert_eq!(v.typed, v.target);
+    edit(&mut v, l, WM_CHAR, 65, 0);
+    assert_eq!(v.typed.len(), 512);
+    let (x, y) = cell(l, 64);
+    edit(&mut v, l, WM_LBUTTONDOWN, 0, ((y << 16) | x) as isize);
+    assert_eq!(v.pos, 64);
+    edit(&mut v, l, WM_KEYDOWN, 8, 0);
+    assert_eq!(v.pos, 63);
+    assert_eq!(v.typed.len(), 511);
+    let mut strict = View::default();
+    for key in [13, 65, 22] {
+        assert_eq!(edit(&mut strict, l, WM_CHAR, key, 0), 0);
+    }
+    assert!(strict.typed.is_empty());
 }

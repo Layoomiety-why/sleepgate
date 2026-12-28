@@ -123,7 +123,7 @@ pub fn run() -> Result<Value> {
         schedule["cutoff"] = json!("00:10");
         schedule["reminder_minutes"] = json!(120);
         schedule["cutoff_reminder_enabled"] = json!(true);
-        schedule["cutoff_reminder_minutes"] = json!(0);
+        schedule["cutoff_reminder_minutes"] = json!(1);
         schedule["enabled"] = json!(true);
         e.save(schedule, t - hour)?;
         e = Engine::load(d.clone())?;
@@ -131,11 +131,17 @@ pub fn run() -> Result<Value> {
         let cutoff = t + Duration::minutes(70);
         check!(e.reminder(t - Duration::minutes(30), false) == Some(t + Duration::minutes(90)));
         check!(e.reminder(t - Duration::minutes(31), false).is_none());
-        check!(e.reminder(cutoff - Duration::seconds(1), true).is_none());
-        check!(e.reminder(cutoff, true) == Some(cutoff));
-        check!(e.reminder(cutoff + Duration::seconds(59), true) == Some(cutoff));
-        check!(e.reminder(cutoff + Duration::minutes(1), true).is_none());
-        for invalid in [json!(-1), json!(121), json!(1.5), json!("5"), Value::Null] {
+        check!(e.reminder(cutoff - Duration::seconds(61), true).is_none());
+        check!(e.reminder(cutoff - Duration::seconds(60), true) == Some(cutoff));
+        check!(e.reminder(cutoff, true).is_none());
+        for invalid in [
+            json!(0),
+            json!(-1),
+            json!(121),
+            json!(1.5),
+            json!("5"),
+            Value::Null,
+        ] {
             for key in ["reminder_minutes", "cutoff_reminder_minutes"] {
                 let mut bad = e.cfg.clone();
                 bad[key] = invalid.clone();
@@ -143,12 +149,11 @@ pub fn run() -> Result<Value> {
             }
         }
         let mut changed = e.cfg.clone();
-        changed["reminder_minutes"] = json!(0);
+        changed["reminder_minutes"] = json!(1);
         e.save(changed, t)?;
         let start = t + Duration::minutes(90);
-        check!(e.reminder(start - Duration::seconds(1), false).is_none());
-        check!(e.reminder(start + Duration::seconds(1), false) == Some(start));
-        check!(e.reminder(start + Duration::minutes(1), false).is_none());
+        check!(e.reminder(start - Duration::seconds(1), false) == Some(start));
+        check!(e.reminder(start, false).is_none());
         let mut changed = e.cfg.clone();
         changed["reminder_minutes"] = json!(120);
         changed["reminder_enabled"] = json!(false);
@@ -159,6 +164,72 @@ pub fn run() -> Result<Value> {
         off["enabled"] = json!(false);
         e.save(off, t)?;
         check!(e.reminder(t, true).is_none());
+        let roll = d.join("rolling");
+        fs::create_dir(&roll).map_err(|x| x.to_string())?;
+        let mut test = Engine::load(roll.clone())?;
+        let mut cfg = test.cfg.clone();
+        cfg["enabled"] = json!(true);
+        test.save(cfg, t - hour * 13)?;
+        let day = Duration::days(1);
+        for i in 0..4 {
+            let night = t + day * i;
+            test = Engine::load(roll.clone())?;
+            check!(test.recent(night - hour) == i as usize);
+            check!(test.blocked(night, 100.)?);
+            check!(test.challenge.len() == 64 << i);
+            for line in test.challenge.chunks_exact(64) {
+                check!(
+                    line.iter().any(u8::is_ascii_lowercase)
+                        && line.iter().any(u8::is_ascii_uppercase)
+                        && line.iter().any(u8::is_ascii_digit)
+                        && line.iter().any(u8::is_ascii_punctuation)
+                );
+            }
+            check!(!test.unlock(b"wrong", night, 100.)?);
+            check!(test.recent(night + hour * 2) == i as usize);
+            let code = test.challenge.clone();
+            check!(test.unlock(&code, night + hour * 2, 101.)?);
+            test = Engine::load(roll.clone())?;
+            check!(!test.unlock(&code, night + hour * 3, 102.)?);
+            check!(!test.blocked(night + hour * 4, 103.)?);
+            check!(test.recent(night + hour * 4) == i as usize);
+            check!(test.recent(night + hour * 9) == i as usize + 1);
+        }
+        for i in 4..8 {
+            let night = t + day * i;
+            check!(test.blocked(night, 500.)? && test.challenge.is_empty());
+            check!(!test.unlock(&[], night, 500.)?);
+            test = Engine::load(roll.clone())?;
+            check!(test.blocked(night + hour * 3, 501.)? && test.challenge.is_empty());
+            check!(!test.blocked(night + hour * 8, 502.)?);
+        }
+        let mut paused = test.cfg.clone();
+        paused["enabled"] = json!(false);
+        test.save(paused, t + day * 7 + hour * 9)?;
+        test = Engine::load(roll.clone())?;
+        check!(!test.enabled() && test.recent(t + day * 7 + hour * 9) == 3);
+        let mut resumed = test.cfg.clone();
+        resumed["enabled"] = json!(true);
+        test.save(resumed, t + day * 7 + hour * 10)?;
+        let later = t + day * 8;
+        check!(test.blocked(later, 600.)? && test.challenge.len() == 512);
+        let code = test.challenge.clone();
+        test.dir = roll.join("config.json");
+        check!(test.unlock(&code, later, 600.).is_err());
+        test = Engine::load(roll.clone())?;
+        check!(test.blocked(later, 600.)? && test.recent(later + hour * 9) == 2);
+        check!(test.blocked(t + day * 11, 700.)? && test.challenge.len() == 64);
+        atomic(
+            &roll.join("state.json"),
+            &json!({"window":"2026-12-20T23:00:00","released_window":"2026-12-20T23:00:00/2026-12-21T07:00:00"}),
+        )?;
+        test = Engine::load(roll)?;
+        check!(!test.blocked(t, 100.)? && test.recent(t + day) == 1);
+        check!(test.blocked(t + day, 200.)? && test.challenge.len() == 128);
+        let mut legacy = e.cfg.clone();
+        legacy["reminder_minutes"] = json!(0);
+        check!(validate(&mut legacy, true).is_ok());
+        check!(validate(&mut legacy, false).is_err());
         let prev = e.cfg.clone();
         e.dir = d.join("config.json");
         let mut c = prev.clone();

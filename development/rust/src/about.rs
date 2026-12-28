@@ -16,8 +16,8 @@ const GUIDE: [(&str, &str, &str); 4] = [
     ("锁屏期间", "锁屏只遮挡桌面，下载和计算会继续。", ""),
     (
         "临时解锁",
-        "本次时段内不再锁屏，重启后仍有效。",
-        "下一次计划自动恢复。",
+        "前 7 天解锁满 4 次，本次不能提前解锁。",
+        "成功解锁仅放行本次时段。",
     ),
     (
         "修改计划",
@@ -362,7 +362,7 @@ unsafe fn paint(h: HWND, target: HDC) {
                 dc,
                 29,
                 153,
-                concat!("早睡锁   v", env!("CARGO_PKG_VERSION")),
+                &format!("早睡锁   {}",version_label()),
                 21,
                 true,
                 INK,

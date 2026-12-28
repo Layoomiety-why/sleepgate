@@ -1,4 +1,25 @@
 use super::*;
+pub fn version_label() -> String {
+    let v = env!("CARGO_PKG_VERSION");
+    format!("v{}", v.strip_suffix(".0").unwrap_or(v))
+}
+pub fn parse_time(s: &str) -> Result<String> {
+    let ascii = s.as_bytes();
+    let formatted = if matches!(ascii.len(), 3 | 4) && ascii.iter().all(u8::is_ascii_digit) {
+        let (h, m) = s.split_at(s.len() - 2);
+        format!("{h:0>2}:{m}")
+    } else {
+        s.to_owned()
+    };
+    policy::minutes(&formatted).map(policy::clock)
+}
+pub const TIME_FIELDS: [(i32, &str, i32, i32); 3] = [
+    (21, "start", 316, 230),
+    (22, "end", 640, 230),
+    (23, "cutoff", 640, 422),
+];
+pub const TIME_WIDTH: i32 = 300;
+
 pub unsafe fn font(height: i32, name: &str, weight: i32) -> HFONT {
     CreateFontW(
         -height,
@@ -108,9 +129,24 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
     let released = !blocked && e.active(t, "start");
     let time = |k| policy::clock(e.time(k));
     let (start, finish) = schedule_labels(e);
-    label(h, 10, "每日开始锁屏");
+    let hits = e.recent(t);
+    let rows = policy::rows(hits);
+    label(h, 10, "每天锁屏");
     label(h, 11, &start);
-    label(h, 12, &finish);
+    label(h, 12, finish.trim_end_matches(" 结束"));
+    let desc = if !e.enabled() {
+        "计划已停用。".to_string()
+    } else if released {
+        "本次时段已放行。".into()
+    } else if rows == 0 {
+        format!(
+            "今晚无法提前解锁，{}自动结束。",
+            finish.trim_end_matches(" 结束")
+        )
+    } else {
+        format!("今晚需输入 {rows} 行口令，共 {} 位。", rows * 64)
+    };
+    label(h, 17, &format!("前 7 天解锁 {hits} 次，{desc}"));
     label(
         h,
         15,
@@ -150,7 +186,7 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
         },
     );
     EnableWindow(GetDlgItem(h, 13), (e.enabled() && !locked) as i32);
-    for i in [21, 22, 23, 24, 25, 29, 41, 42] {
+    for i in [21, 22, 23, 24, 25, 29, 41, 42, 44, 45, 46] {
         EnableWindow(GetDlgItem(h, i), (!locked) as i32);
     }
     if locked {
@@ -164,12 +200,12 @@ fn lead_minutes(input: &str) -> Option<u8> {
     if !input.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    input.parse::<u8>().ok().filter(|&m| m <= 120)
+    input.parse::<u8>().ok().filter(|&m| (1..=120).contains(&m))
 }
 pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
     let mut c = cfg.clone();
     for (id, k) in [(21, "start"), (22, "end"), (23, "cutoff")] {
-        c[k] = json!(text(h, id))
+        c[k] = json!(parse_time(&text(h, id))?)
     }
     for (toggle, field, enabled, minutes, name) in [
         (41, 24, "reminder_enabled", "reminder_minutes", "锁屏"),
@@ -183,9 +219,12 @@ pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
     ] {
         let on = text(h, toggle) == "1";
         c[enabled] = json!(on);
+        if !on && c[minutes] == 0 {
+            c[minutes] = json!(1);
+        }
         if on {
             let value = lead_minutes(&text(h, field))
-                .ok_or_else(|| format!("{name}提醒请输入 0 到 120 的整数"))?;
+                .ok_or_else(|| format!("{name}提醒可填 1～120 分钟"))?;
             c[minutes] = json!(value);
         }
     }
@@ -196,6 +235,19 @@ pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
     Ok(c)
 }
 pub unsafe fn summary(h: HWND, cfg: &Value) {
+    for (field, toggle, error) in [(24, 41, 47), (29, 42, 48)] {
+        let invalid = text(h, toggle) == "1" && lead_minutes(&text(h, field)).is_none();
+        label(
+            h,
+            error,
+            if invalid && GetFocus() != GetDlgItem(h, field) {
+                "可填 1～120 分钟"
+            } else {
+                ""
+            },
+        );
+    }
+
     label(
         h,
         43,
@@ -211,7 +263,7 @@ pub unsafe fn summary(h: HWND, cfg: &Value) {
         h,
         27,
         &format!(
-            "每天 {d} 至{} {b}，不能修改计划、停用或退出。",
+            "截止后至{} {b}，不能修改计划、停用或退出。",
             if b < d { "次日" } else { "" }
         ),
     );
@@ -232,58 +284,93 @@ pub unsafe fn summary(h: HWND, cfg: &Value) {
             EnableWindow(GetDlgItem(h, 26), (&c != cfg) as i32);
         }
         Err(msg) => {
-            label(h, 28, &msg);
+            label(
+                h,
+                28,
+                if msg.contains("提醒可填") {
+                    ""
+                } else {
+                    &msg
+                },
+            );
             EnableWindow(GetDlgItem(h, 26), 0);
         }
     }
 }
-pub unsafe fn picker(h: HWND, id: i32) -> Result<HWND> {
+pub unsafe fn picker(h: HWND, id: i32, fallback: &str) -> Result<HWND> {
     let mut r = zeroed();
-    GetWindowRect(h, &mut r);
-    let scale = |x: i32| x * (r.right - r.left) / 1024;
+    GetClientRect(h, &mut r);
+    let px = |x: i32| x * r.right / 1000;
+    let mut origin = POINT { x: 0, y: 0 };
+    ClientToScreen(h, &mut origin);
+    let x = if id == 21 { 316 } else { 610 };
+    let y = if id == 23 { 82 } else { 289 };
     let popup = window(
         "SleepGateNative",
-        ["每天开始", "结束时间", "修改截止"][(id - 21) as usize],
-        WS_CAPTION | WS_SYSMENU,
-        WS_EX_DLGMODALFRAME,
-        r.left + scale(321),
-        r.top + scale(220),
-        scale(380),
-        scale(330),
+        ["开始时间", "结束时间", "修改截止"][(id - 21) as usize],
+        WS_POPUP | WS_BORDER | WS_CLIPCHILDREN,
+        WS_EX_TOOLWINDOW,
+        origin.x + px(x),
+        origin.y + px(y),
+        px(330) + 2,
+        px(330) + 2,
     );
     if popup.is_null() {
         return Err(error());
     }
     SetWindowLongPtrW(popup, GWLP_HWNDPARENT, h as _);
     SetWindowLongPtrW(popup, GWLP_USERDATA, id as _);
-    let s = text(h, id);
-    for (i, x, y, title) in [
-        (61, 45, 20, "＋ 小时"),
-        (62, 197, 20, "＋ 分钟"),
-        (63, 45, 151, "－ 小时"),
-        (64, 197, 151, "－ 分钟"),
-        (65, 45, 82, &s[..2]),
-        (66, 197, 82, &s[3..]),
-        (68, 45, 215, "取消"),
-        (69, 197, 215, "确定"),
-    ] {
+    let s = parse_time(&text(h, id)).unwrap_or_else(|_| fallback.to_owned());
+    let add = |i, title: &str, x, y, w, b| {
+        let label = matches!(i, 65..=67 | 70 | 71);
         control(
             popup,
             i,
-            "BUTTON",
+            if label { "STATIC" } else { "BUTTON" },
             title,
-            BS_OWNERDRAW as u32 | WS_TABSTOP,
-            scale(x),
-            scale(y),
-            scale(125),
-            scale(46),
+            if label {
+                13
+            } else {
+                BS_OWNERDRAW as u32 | WS_TABSTOP
+            },
+            px(x),
+            px(y),
+            px(w),
+            px(b),
             null_mut(),
+        )
+    };
+    add(67, "小时", 12, 6, 100, 30);
+    add(65, &s[..2], 219, 5, 42, 32);
+    add(71, ":", 261, 5, 10, 32);
+    add(66, &s[3..], 271, 5, 42, 32);
+    add(70, "分钟", 12, 172, 100, 29);
+    for idx in 0..36 {
+        let value = if idx < 24 { idx } else { (idx - 24) * 5 };
+        let top = if idx < 24 {
+            38 + idx / 6 * 34
+        } else {
+            202 + (idx - 24) / 6 * 34
+        };
+        add(
+            110 + idx,
+            &format!("{value:02}"),
+            12 + idx % 6 * 52,
+            top,
+            46,
+            30,
         );
     }
-    EnableWindow(h, 0);
+    add(64, "−", 12, 280, 38, 36);
+    add(62, "＋", 56, 280, 38, 36);
+    add(68, "取消", 147, 280, 73, 36);
+    add(69, "完成", 228, 280, 88, 36);
     ShowWindow(popup, SW_SHOW);
     SetFocus(GetDlgItem(popup, 69));
     Ok(popup)
+}
+pub fn adjust_time(s: &str, delta: i64) -> Result<String> {
+    Ok(policy::clock(policy::minutes(&parse_time(s)?)? + delta))
 }
 pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     let mut area: RECT = zeroed();
@@ -315,7 +402,7 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
         return Err(error());
     }
     let add = |id, title: &str, x, y, a, b| {
-        let static_text = matches!(id,6|10..=12|15..=18|27|28|43);
+        let static_text = matches!(id,6|10..=12|15..=18|27|28|43|47|48);
         let style = if static_text {
             13
         } else {
@@ -338,23 +425,40 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
         }
         Ok(())
     };
-    add(1, "首页", 248, 18, 86, 40)?;
-    add(2, "设置", 344, 18, 86, 40)?;
-    add(6, "", 450, 18, 345, 40)?;
-    add(7, concat!("v", env!("CARGO_PKG_VERSION")), 820, 18, 112, 40)?;
-    add(10, "", 120, 215, 310, 40)?;
-    add(11, "", 116, 258, 330, 94)?;
-    add(12, "", 120, 358, 320, 40)?;
-    add(13, "停用计划", 80, 625, 132, 48)?;
-    add(19, "预览锁屏", 624, 625, 132, 48)?;
-    add(14, "设置计划", 772, 625, 148, 48)?;
-    add(15, "", 772, 111, 148, 40)?;
-    add(16, "", 112, 528, 760, 40)?;
-    add(18, "", 590, 476, 296, 40)?;
-
-    add(21, e.cfg["start"].as_str().unwrap(), 112, 251, 370, 52)?;
-    add(43, "", 518, 207, 360, 38)?;
-    add(22, e.cfg["end"].as_str().unwrap(), 518, 251, 370, 52)?;
+    add(1, "首页", 284, 20, 70, 38)?;
+    add(2, "设置", 360, 20, 70, 38)?;
+    add(6, "", 452, 19, 520, 40)?;
+    add(7, &version_label(), 27, 676, 120, 40)?;
+    add(10, "", 354, 192, 225, 40)?;
+    add(11, "", 352, 241, 146, 68)?;
+    add(12, "", 540, 241, 238, 68)?;
+    add(13, "停用计划", 803, 622, 129, 48)?;
+    add(19, "预览锁屏", 473, 622, 126, 48)?;
+    add(14, "调整计划", 324, 622, 132, 48)?;
+    add(15, "", 792, 102, 140, 40)?;
+    add(16, "", 324, 505, 608, 40)?;
+    add(17, "", 324, 398, 608, 37)?;
+    add(18, "", 661, 457, 271, 42)?;
+    add(43, "", 640, 191, 290, 35)?;
+    for (id, k, x, y) in TIME_FIELDS {
+        let edit = control(
+            h,
+            id,
+            "EDIT",
+            e.cfg[k].as_str().unwrap(),
+            WS_TABSTOP | ES_AUTOHSCROLL as u32,
+            px(x + 16),
+            px(y + 9),
+            px(TIME_WIDTH - 79),
+            px(34),
+            font(px(26), "Segoe UI", 650),
+        );
+        if edit.is_null() {
+            return Err(error());
+        }
+        SendMessageW(edit, EM_SETLIMITTEXT as _, 12, 0);
+        add(id + 23, "", x + TIME_WIDTH - 48, y + 6, 40, 40)?;
+    }
     let switch =
         |id, key: &str, x, y| add(id, if e.cfg[key] == true { "1" } else { "0" }, x, y, 48, 26);
     let minutes = |id, key: &str, y| {
@@ -364,10 +468,10 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
             "EDIT",
             &e.cfg[key].to_string(),
             WS_TABSTOP | WS_BORDER | ES_CENTER as u32,
-            px(520),
+            px(669),
             px(y),
             px(84),
-            px(32),
+            px(36),
             font(px(19), "Microsoft YaHei UI", 500),
         );
         if edit.is_null() {
@@ -376,15 +480,16 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
         SendMessageW(edit, EM_SETLIMITTEXT as _, 8, 0);
         Ok(())
     };
-    switch(41, "reminder_enabled", 840, 342)?;
-    minutes(24, "reminder_minutes", 339)?;
-    add(23, e.cfg["cutoff"].as_str().unwrap(), 690, 426, 198, 46)?;
-    add(27, "", 112, 477, 765, 38)?;
-    switch(42, "cutoff_reminder_enabled", 840, 548)?;
-    minutes(29, "cutoff_reminder_minutes", 545)?;
-    switch(25, "autostart", 80, 636)?;
-    add(28, "", 332, 629, 422, 40)?;
-    add(26, "保存并启用", 772, 625, 148, 48)?;
+    switch(41, "reminder_enabled", 892, 310)?;
+    minutes(24, "reminder_minutes", 305)?;
+    add(47, "", 611, 343, 200, 31)?;
+    add(27, "", 316, 484, 624, 38)?;
+    switch(42, "cutoff_reminder_enabled", 892, 539)?;
+    minutes(29, "cutoff_reminder_minutes", 534)?;
+    add(48, "", 611, 572, 200, 31)?;
+    switch(25, "autostart", 290, 647)?;
+    add(28, "", 501, 641, 318, 38)?;
+    add(26, "保存并启用", 826, 636, 146, 48)?;
     page(h, 1);
     summary(h, &e.cfg);
     let now = Local::now().naive_local();
@@ -394,10 +499,25 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
 
 #[test]
 fn schedule_fields() {
-    for bad in ["", "121", "256", "-1", "0.5", "1e2", "+1", " 5"] {
+    for bad in [
+        "", "0", "10.5", "130", "121", "256", "-1", "0.5", "1e2", "+1", " 5",
+    ] {
         assert_eq!(lead_minutes(bad), None);
     }
-    for m in 0..=120 {
+    for m in 1..=120 {
         assert_eq!(lead_minutes(&m.to_string()), Some(m));
     }
+}
+
+#[test]
+fn time_fields() {
+    assert_eq!(parse_time("2330").unwrap(), "23:30");
+    assert_eq!(parse_time("930").unwrap(), "09:30");
+    assert_eq!(adjust_time("23:59", 1).unwrap(), "00:00");
+    assert_eq!(adjust_time("00:00", -1).unwrap(), "23:59");
+    for bad in ["24:00", "1260", "1.5", "中文", "🕐"] {
+        assert!(parse_time(bad).is_err())
+    }
+    assert_eq!(TIME_FIELDS[1].2, TIME_FIELDS[2].2);
+    assert!(TIME_FIELDS[0].2 + TIME_WIDTH < TIME_FIELDS[1].2);
 }

@@ -1,4 +1,4 @@
-use chrono::{Duration, NaiveDateTime as Time};
+use chrono::{Duration, NaiveDate, NaiveDateTime as Time};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -39,8 +39,8 @@ pub fn validate(c: &mut Value, legacy: bool) -> Result<()> {
         }
     }
     for key in ["reminder_minutes", "cutoff_reminder_minutes"] {
-        if !matches!(c[key].as_i64(), Some(0..=120)) {
-            return Err("提前时间须为 0 到 120 的整数".into());
+        if !(legacy && c[key] == 0) && !matches!(c[key].as_i64(), Some(1..=120)) {
+            return Err("提前时间须为 1 到 120 的整数".into());
         }
     }
     for (k, max) in [("emergency_minutes", 120), ("max_emergencies", 10)] {
@@ -137,10 +137,57 @@ pub fn password() -> Result<Vec<u8>> {
         }
     }
 }
+pub const ROW: usize = 64;
+pub fn rows(count: usize) -> usize {
+    if count >= 4 {
+        0
+    } else {
+        1 << count
+    }
+}
+pub fn challenge(count: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(rows(count) * ROW);
+    for _ in 0..rows(count) {
+        out.extend(password()?);
+    }
+    Ok(out)
+}
+type Days = std::collections::BTreeSet<NaiveDate>;
+fn history(state: &Value) -> Result<Days> {
+    if let Some(value) = state.get("unlock_days") {
+        return value
+            .as_array()
+            .ok_or("解锁记录格式无效")?
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .and_then(|x| x.parse().ok())
+                    .ok_or_else(|| "解锁日期无效".to_string())
+            })
+            .collect();
+    }
+    // Legacy versions kept one released window, not a full event log.
+    let mut days = Days::new();
+    if let Some((start, _)) = state["released_window"]
+        .as_str()
+        .and_then(|k| k.split_once('/'))
+    {
+        if state["window"] == start {
+            if let Ok(t) = start.parse::<Time>() {
+                days.insert(t.date());
+            }
+        }
+    }
+    Ok(days)
+}
+fn day_list(days: &Days) -> Value {
+    json!(days.iter().map(ToString::to_string).collect::<Vec<_>>())
+}
 pub struct Engine {
     pub dir: PathBuf,
     pub cfg: Value,
     state: Value,
+    days: Days,
     deadline: Option<Instant>,
     pub challenge: Vec<u8>,
     key: String,
@@ -166,6 +213,7 @@ impl Engine {
         Ok(Self {
             dir,
             cfg,
+            days: history(&state)?,
             state,
             deadline: None,
             challenge: vec![],
@@ -188,6 +236,13 @@ impl Engine {
     }
     pub fn active(&self, now: Time, k: &str) -> bool {
         self.enabled() && self.next(now, "end") < self.next(now, k)
+    }
+    pub fn recent(&self, now: Time) -> usize {
+        let mut date = self.next(now, "start").date();
+        if self.active(now, "start") {
+            date -= Duration::days(1);
+        }
+        self.days.range(date - Duration::days(7)..date).count()
     }
     pub fn reminder(&self, now: Time, cutoff: bool) -> Option<Time> {
         let (key, enabled, lead) = if cutoff {
@@ -236,16 +291,22 @@ impl Engine {
             self.challenge.clear();
             return Ok(false);
         }
-        let start = iso(self.next(now, "start") - Duration::days(1));
+        let anchor = self.next(now, "start") - Duration::days(1);
+        let start = iso(anchor);
         let key = format!("{start}/{}", iso(self.next(now, "end")));
         if self.state["window"] != start {
+            self.challenge.clear();
+            let mut days = self.days.clone();
+            days.retain(|date| *date >= anchor.date() - Duration::days(7));
             self.commit(
-                json!({"window":start,"used":0,"grace_until":0,"failures":0,"retry_after":0}),
+                json!({"unlock_days":day_list(&days),"window":start,"used":0,"grace_until":0,"failures":0,"retry_after":0}),
             )?;
+            self.days = days;
             self.deadline = None;
         }
         if self.state["grace_until"].as_f64().unwrap_or(0.) > epoch {
             let mut s = self.state.clone();
+            s["unlock_days"] = day_list(&self.days);
             s["released_window"] = json!(key);
             s["grace_until"] = json!(0);
             self.commit(s)?;
@@ -254,8 +315,10 @@ impl Engine {
             self.challenge.clear();
             return Ok(false);
         }
-        if self.key != key || self.challenge.is_empty() {
-            self.challenge = password()?;
+        let count = self.recent(now);
+        if self.key != key || self.challenge.len() != rows(count) * ROW {
+            self.challenge.clear();
+            self.challenge = challenge(count)?;
             self.key = key;
         }
         Ok(true)
@@ -268,7 +331,7 @@ impl Engine {
         .ceil() as u64
     }
     pub fn unlock(&mut self, input: &[u8], now: Time, epoch: f64) -> Result<bool> {
-        if !self.blocked(now, epoch)? || self.retry(epoch) > 0 {
+        if !self.blocked(now, epoch)? || self.challenge.is_empty() || self.retry(epoch) > 0 {
             return Ok(false);
         }
         let mut s = self.state.clone();
@@ -288,13 +351,17 @@ impl Engine {
         };
         s["failures"] = json!(failures);
         s["retry_after"] = json!(if delay == 0 { 0. } else { epoch + delay as f64 });
+        let mut days = self.days.clone();
         if ok {
+            days.insert((self.next(now, "start") - Duration::days(1)).date());
+            s["unlock_days"] = day_list(&days);
             s["released_window"] = json!(self.key);
             s["grace_until"] = json!(0)
         }
         self.commit(s)?;
         self.deadline = Some(Instant::now() + std::time::Duration::from_secs(delay));
         if ok {
+            self.days = days;
             self.challenge.clear()
         }
         Ok(ok)
