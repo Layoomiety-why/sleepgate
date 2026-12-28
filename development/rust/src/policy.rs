@@ -27,16 +27,23 @@ pub fn clock(m: i64) -> String {
     format!("{:02}:{:02}", m / 60, m % 60)
 }
 pub fn validate(c: &mut Value, legacy: bool) -> Result<()> {
-    for k in ["enabled", "autostart", "keyboard_guard"] {
+    for k in [
+        "enabled",
+        "autostart",
+        "keyboard_guard",
+        "reminder_enabled",
+        "cutoff_reminder_enabled",
+    ] {
         if !c[k].is_boolean() {
             return Err(format!("开关无效 {k}"));
         }
     }
-    for (k, max) in [
-        ("reminder_minutes", 120),
-        ("emergency_minutes", 120),
-        ("max_emergencies", 10),
-    ] {
+    for key in ["reminder_minutes", "cutoff_reminder_minutes"] {
+        if !matches!(c[key].as_i64(), Some(0..=120)) {
+            return Err("提前时间须为 0 到 120 的整数".into());
+        }
+    }
+    for (k, max) in [("emergency_minutes", 120), ("max_emergencies", 10)] {
         if !(1..=max).contains(&c[k].as_i64().unwrap_or(0)) {
             return Err(format!("请输入 1 到 {max} 之间的整数"));
         }
@@ -143,7 +150,8 @@ fn iso(t: Time) -> String {
 }
 impl Engine {
     pub fn load(dir: PathBuf) -> Result<Self> {
-        let mut cfg = json!({"version":1,"enabled":false,"start":"23:00","end":"07:00","emergency_minutes":15,"max_emergencies":1,"autostart":true,"keyboard_guard":true,"reminder_minutes":5});
+        let mut cfg = json!({"version":1,"enabled":false,"start":"23:00","end":"07:00","emergency_minutes":15,"max_emergencies":1,"autostart":true,"keyboard_guard":true,"reminder_minutes":5,
+            "reminder_enabled":true,"cutoff_reminder_enabled":false,"cutoff_reminder_minutes":15});
         let obj = cfg.as_object_mut().unwrap();
         obj.extend(read(dir.join("config.json"))?.as_object().unwrap().clone());
         obj.remove("password");
@@ -181,11 +189,27 @@ impl Engine {
     pub fn active(&self, now: Time, k: &str) -> bool {
         self.enabled() && self.next(now, "end") < self.next(now, k)
     }
-    pub fn reminder(&self, now: Time) -> Option<Time> {
-        let t = self.next(now, "start");
-        (self.enabled()
-            && t - now <= Duration::minutes(self.cfg["reminder_minutes"].as_i64().unwrap()))
-        .then_some(t)
+    pub fn reminder(&self, now: Time, cutoff: bool) -> Option<Time> {
+        let (key, enabled, lead) = if cutoff {
+            (
+                "cutoff",
+                "cutoff_reminder_enabled",
+                "cutoff_reminder_minutes",
+            )
+        } else {
+            ("start", "reminder_enabled", "reminder_minutes")
+        };
+        if !self.enabled() || self.cfg[enabled] != true {
+            return None;
+        }
+        let next = self.next(now, key);
+        let minutes = self.cfg[lead].as_i64()?;
+        if minutes == 0 {
+            // next() advances at the exact boundary. Allow a late timer tick in this minute.
+            let current = next - Duration::days(1);
+            return (now - current < Duration::minutes(1)).then_some(current);
+        }
+        (next - now <= Duration::minutes(minutes)).then_some(next)
     }
     pub fn save(&mut self, mut c: Value, now: Time) -> Result<()> {
         if self.active(now, "cutoff") {

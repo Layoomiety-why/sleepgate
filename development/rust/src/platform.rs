@@ -140,6 +140,50 @@ pub unsafe fn tray(h: HWND, action: u32) -> bool {
     n.szTip[..tip.len()].copy_from_slice(&tip);
     Shell_NotifyIconW(action, &n) != 0
 }
+fn notification(h: HWND, cutoff: bool, target: NaiveDateTime, now: NaiveDateTime) -> NOTIFYICONDATAW {
+    let mut n: NOTIFYICONDATAW = unsafe { zeroed() };
+    n.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+    n.hWnd = h;
+    n.uID = 1;
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+    let title = w(if cutoff {
+        "SleepGate · 修改截止提醒"
+    } else {
+        "SleepGate · 锁屏提醒"
+    });
+    let time = target.format("%H:%M");
+    let message = w(&match (cutoff, now >= target) {
+        (true, true) => format!("{time} 已截止修改，本次结束后可调整计划。"),
+        (true, false) => format!("{time} 后将无法修改计划、停用或退出。"),
+        (false, true) => format!("{time} 已到锁屏时间。"),
+        (false, false) => format!("{time} 将开始锁屏，请及时保存工作。"),
+    });
+    n.szInfoTitle[..title.len()].copy_from_slice(&title);
+    n.szInfo[..message.len()].copy_from_slice(&message);
+    n
+}
+pub unsafe fn notify(h: HWND, cutoff: bool, target: NaiveDateTime, now: NaiveDateTime) -> bool {
+    Shell_NotifyIconW(NIM_MODIFY, &notification(h, cutoff, target, now)) != 0
+}
+
+#[test]
+fn notification_payloads() {
+    let t = "2026-10-01T00:25:00".parse::<NaiveDateTime>().unwrap();
+    for cutoff in [false, true] {
+        for ahead in [false, true] {
+            let now = if ahead { t - chrono::Duration::minutes(35) } else { t };
+            let n = notification(null_mut(), cutoff, t, now);
+            let title = String::from_utf16_lossy(&n.szInfoTitle);
+            let message = String::from_utf16_lossy(&n.szInfo);
+            assert!(title.contains(if cutoff { "修改截止" } else { "锁屏" }));
+            assert!(message.contains("00:25"));
+            assert_eq!(message.contains("已"), !ahead);
+            assert_eq!(n.uFlags, NIF_INFO);
+            assert_eq!(n.uID, 1);
+        }
+    }
+}
 pub unsafe fn menu(h: HWND) {
     let m = CreatePopupMenu();
     let mut p = zeroed();

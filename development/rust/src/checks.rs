@@ -24,13 +24,19 @@ pub fn run() -> Result<Value> {
         let t = "2026-12-20T23:00:00".parse::<NaiveDateTime>().unwrap();
         let hour = Duration::hours(1);
         check!(!e.enabled());
+        let mut custom = e.cfg.clone();
+        custom["start"] = json!("22:35");
+        custom["end"] = json!("06:15");
+        atomic(&d.join("config.json"), &custom)?;
+        let saved = Engine::load(d.clone())?;
+        check!(crate::ui::schedule_labels(&saved) == ("22:35".into(), "次日 06:15 结束".into()));
         let mut c = e.cfg.clone();
         c["enabled"] = json!(true);
         e.save(c, t - hour * 12)?;
         check!(e.active(t - hour * 11, "cutoff"));
         check!(!e.active(t - hour * 11 - Duration::seconds(1), "cutoff"));
-        check!(e.reminder(t - Duration::minutes(5)) == Some(t));
-        check!(e.reminder(t - Duration::minutes(6)).is_none());
+        check!(e.reminder(t - Duration::minutes(5), false) == Some(t));
+        check!(e.reminder(t - Duration::minutes(6), false).is_none());
         check!(!e.blocked(t - Duration::seconds(1), 100.)?);
         check!(e.blocked(t, 100.)?);
         check!(e.challenge.len() == 64);
@@ -73,7 +79,14 @@ pub fn run() -> Result<Value> {
         old["enabled"] = json!(true);
         old["days"] = json!([1]);
         old["password"] = json!("obsolete-test-only");
-        old.as_object_mut().unwrap().remove("reminder_minutes");
+        for key in [
+            "reminder_minutes",
+            "reminder_enabled",
+            "cutoff_reminder_enabled",
+            "cutoff_reminder_minutes",
+        ] {
+            old.as_object_mut().unwrap().remove(key);
+        }
         atomic(&d.join("config.json"), &old)?;
         atomic(
             &d.join("state.json"),
@@ -82,6 +95,10 @@ pub fn run() -> Result<Value> {
         e = Engine::load(d.clone())?;
         check!(e.cfg.get("password").is_none() && e.cfg.get("days").is_none());
         check!(e.cfg["reminder_minutes"] == 5);
+        check!(e.cfg["reminder_enabled"] == true && e.cfg["cutoff_reminder_enabled"] == false);
+        check!(e
+            .reminder(t - hour * 11 - Duration::minutes(1), true)
+            .is_none());
         check!(!e.blocked(t, 880.)?);
         e = Engine::load(d.clone())?;
         check!(!e.blocked(t + hour, 890.)?);
@@ -101,6 +118,47 @@ pub fn run() -> Result<Value> {
         let mut disabled = e.cfg.clone();
         disabled["enabled"] = json!(false);
         e.save(disabled, t + hour * 9)?;
+        let mut schedule = e.cfg.clone();
+        schedule["start"] = json!("00:30");
+        schedule["cutoff"] = json!("00:10");
+        schedule["reminder_minutes"] = json!(120);
+        schedule["cutoff_reminder_enabled"] = json!(true);
+        schedule["cutoff_reminder_minutes"] = json!(0);
+        schedule["enabled"] = json!(true);
+        e.save(schedule, t - hour)?;
+        e = Engine::load(d.clone())?;
+        check!(crate::ui::schedule_labels(&e).1 == "06:59 结束");
+        let cutoff = t + Duration::minutes(70);
+        check!(e.reminder(t - Duration::minutes(30), false) == Some(t + Duration::minutes(90)));
+        check!(e.reminder(t - Duration::minutes(31), false).is_none());
+        check!(e.reminder(cutoff - Duration::seconds(1), true).is_none());
+        check!(e.reminder(cutoff, true) == Some(cutoff));
+        check!(e.reminder(cutoff + Duration::seconds(59), true) == Some(cutoff));
+        check!(e.reminder(cutoff + Duration::minutes(1), true).is_none());
+        for invalid in [json!(-1), json!(121), json!(1.5), json!("5"), Value::Null] {
+            for key in ["reminder_minutes", "cutoff_reminder_minutes"] {
+                let mut bad = e.cfg.clone();
+                bad[key] = invalid.clone();
+                check!(validate(&mut bad, false).is_err());
+            }
+        }
+        let mut changed = e.cfg.clone();
+        changed["reminder_minutes"] = json!(0);
+        e.save(changed, t)?;
+        let start = t + Duration::minutes(90);
+        check!(e.reminder(start - Duration::seconds(1), false).is_none());
+        check!(e.reminder(start + Duration::seconds(1), false) == Some(start));
+        check!(e.reminder(start + Duration::minutes(1), false).is_none());
+        let mut changed = e.cfg.clone();
+        changed["reminder_minutes"] = json!(120);
+        changed["reminder_enabled"] = json!(false);
+        changed["cutoff_reminder_minutes"] = json!(120);
+        e.save(changed, t)?;
+        check!(e.reminder(t, false).is_none() && e.reminder(t, true) == Some(cutoff));
+        let mut off = e.cfg.clone();
+        off["enabled"] = json!(false);
+        e.save(off, t)?;
+        check!(e.reminder(t, true).is_none());
         let prev = e.cfg.clone();
         e.dir = d.join("config.json");
         let mut c = prev.clone();

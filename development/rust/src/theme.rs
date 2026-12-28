@@ -1,14 +1,14 @@
 //! Native GDI drawing. Coordinates use the original 1000 x 730 client area.
 use super::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED};
-pub const DARK: u32 = 0x152d28;
-pub const INK: u32 = 0x183e35;
-pub const GREEN: u32 = 0x326b58;
-pub const MUTED: u32 = 0x60756b;
-pub const CREAM: u32 = 0xf5f0d7;
-pub const MINT: u32 = 0xeaf3ee;
+pub const DARK: u32 = 0x162a52;
+pub const INK: u32 = 0x192842;
+pub const BLUE: u32 = 0x365bc6;
+pub const MUTED: u32 = 0x596980;
+pub const CREAM: u32 = 0xfff3cc;
+pub const PALE: u32 = 0xe9efff;
 pub const WHITE: u32 = 0xffffff;
-const BG: u32 = 0xf2f5f3;
+const BG: u32 = 0xf5f7fb;
 pub fn rgb(c: u32) -> u32 {
     c.swap_bytes() >> 8
 }
@@ -49,32 +49,26 @@ pub unsafe fn moon(dc: HDC, x: i32, y: i32, d: i32, color: u32, bg: u32) {
     let m = d * 4 / 5;
     rect(dc, x + d / 3, y - d / 10, m, m, m, bg);
 }
-unsafe fn hills(dc: HDC, x: i32, y: i32, bg: u32) {
-    moon(dc, x + 123, y, 42, 0xb69a51, bg);
-    for (dx, dy) in [
-        (60, 37),
-        (90, 24),
-        (105, 9),
-        (180, 10),
-        (195, 26),
-        (225, 39),
+// Smooth overlapping ridges shared by the schedule illustration and the lock screen.
+pub unsafe fn ridges(dc: HDC, left: i32, bottom: i32, width: i32, height: i32) {
+    for (phase, amplitude, color) in [
+        (0.0, 0.94, 0x4868ad),
+        (1.7, 0.68, 0x304f90),
+        (3.2, 0.42, 0x203b70),
     ] {
-        rect(dc, x + dx, y + dy, 3, 3, 3, 0xba9f55);
-    }
-    for (center, span, height, color) in [
-        (191, 90, 36, 0xd3e6dc),
-        (110, 95, 29, 0xabcabc),
-        (180, 84, 24, 0x7ba594),
-        (137, 74, 13, 0x346854),
-    ] {
-        let mut points = vec![];
-        for i in -span..=span {
-            let t = i as f64 / span as f64;
+        let mut points = vec![POINT { x: left, y: bottom }];
+        for i in 0..=96 {
+            let t = i as f64 / 96.;
+            let rise = amplitude * (0.73 + 0.26 * (t * 8. + phase).cos());
             points.push(POINT {
-                x: x + center + i,
-                y: y + 75 - (height as f64 * (1. - t * t).powi(3)) as i32,
+                x: left + width * i / 96,
+                y: bottom - (height as f64 * rise) as i32,
             });
         }
+        points.push(POINT {
+            x: left + width,
+            y: bottom,
+        });
         let brush = CreateSolidBrush(rgb(color));
         let old = SelectObject(dc, brush);
         let pen = SelectObject(dc, GetStockObject(NULL_PEN));
@@ -83,8 +77,24 @@ unsafe fn hills(dc: HDC, x: i32, y: i32, bg: u32) {
         SelectObject(dc, pen);
         DeleteObject(brush);
     }
-    rect(dc, x + 106, y + 80, 59, 1, 0, 0xc4dbd0);
-    rect(dc, x + 125, y + 85, 20, 1, 0, 0xc4dbd0);
+}
+pub unsafe fn stars(dc: HDC, x: i32, y: i32, w: i32, h: i32) {
+    for (a, b, d) in [
+        (9, 32, 2),
+        (21, 55, 4),
+        (32, 18, 2),
+        (38, 72, 2),
+        (55, 34, 5),
+        (62, 10, 2),
+        (73, 60, 2),
+        (83, 21, 4),
+        (91, 46, 2),
+        (94, 13, 2),
+    ] {
+        let (cx, cy) = (x + a * w / 100, y + b * h / 100);
+        rect(dc, cx - d, cy, d * 2 + 1, 1, 0, CREAM);
+        rect(dc, cx, cy - d, 1, d * 2 + 1, 0, CREAM);
+    }
 }
 pub unsafe fn backdrop(h: HWND, dc: HDC) {
     let mut area = zeroed();
@@ -94,19 +104,10 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
     SetWindowExtEx(dc, 1000, 730, null_mut());
     SetViewportExtEx(dc, area.right, area.bottom, null_mut());
     rect(dc, 0, 0, 1000, 730, 0, BG);
-    rect(dc, 0, 0, 256, 730, 0, DARK);
-    moon(dc, 40, 45, 72, 0xe8deae, DARK);
-    for (x, y, d) in [
-        (110, 61, 5),
-        (164, 221, 4),
-        (63, 301, 2),
-        (124, 382, 6),
-        (209, 339, 2),
-        (34, 432, 4),
-        (177, 455, 2),
-    ] {
-        rect(dc, x, y, d, d, d, 0xe8deae)
-    }
+    rect(dc, 0, 0, 1000, 76, 0, WHITE);
+    rect(dc, 0, 76, 1000, 1, 0, 0xdfe5ee);
+    rect(dc, 70, 17, 42, 42, 18, BLUE);
+    moon(dc, 79, 26, 24, CREAM, BLUE);
     let words = |x, y, a, b, s: &str, size, bold, color, align| {
         say(
             dc,
@@ -123,52 +124,42 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
             align,
         )
     };
-    words(39, 141, 200, 44, "SleepGate", 26, true, CREAM, 0);
-    for x in 0..256 {
-        let top = 522 + (x - 188i32).abs() * 55 / 100;
-        rect(dc, x, top, 1, 669 - top, 0, 0x30544b);
-        let back = 535 + x * 46 / 100;
-        rect(dc, x, back, 1, 669 - back, 0, 0x23463d);
-        let front = 630 - (x - 75i32).max(0) * 42 / 100 + (x - 75).min(0) / 5;
-        rect(dc, x, front, 1, 669 - front, 0, 0x193a33);
-    }
-    rect(dc, 284, 74, 688, 631, 16, WHITE);
-    let p = current(h);
-    let rule = |y| rect(dc, 324, y, 608, 1, 0, 0xe6eee9);
-    match p {
-        1 => {
-            words(327, 103, 300, 45, "每日作息", 23, true, INK, 0);
-            rect(dc, 324, 167, 608, 178, 16, MINT);
-            hills(dc, 645, 254, MINT);
-            for (i, s) in ["每天锁屏", "提前提醒", "修改截止"].iter().enumerate() {
-                words(327, 371 + i as i32 * 63, 150, 45, s, 13, false, MUTED, 0)
+    words(124, 15, 120, 44, "SleepGate", 22, true, INK, 0);
+    if current(h) == 1 {
+        words(80, 104, 300, 50, "锁屏计划", 28, true, INK, 0);
+        rect(dc, 80, 176, 840, 254, 32, DARK);
+        stars(dc, 465, 191, 420, 192);
+        moon(dc, 717, 224, 86, CREAM, DARK);
+        ridges(dc, 480, 410, 416, 77);
+        rect(dc, 80, 454, 840, 140, 26, WHITE);
+        words(112, 474, 300, 44, "修改截止", 21, true, INK, 0);
+    } else {
+        words(80, 97, 300, 50, "计划设置", 28, true, INK, 0);
+        words(
+            550,
+            98,
+            370,
+            48,
+            "Windows 系统通知",
+            16,
+            false,
+            MUTED,
+            DT_RIGHT,
+        );
+        rect(dc, 80, 161, 840, 230, 26, WHITE);
+        words(112, 173, 280, 38, "每天锁屏", 21, true, INK, 0);
+        words(112, 207, 300, 38, "开始时间", 16, false, MUTED, 0);
+        rect(dc, 80, 411, 840, 187, 26, WHITE);
+        words(112, 426, 300, 46, "修改截止", 21, true, INK, 0);
+        for (id, y, title) in [(41, 355, "锁屏提醒"), (42, 561, "截止提醒")] {
+            rect(dc, 112, y - 34, 776, 1, 0, 0xdfe5ee);
+            words(112, y - 20, 200, 40, title, 18, false, INK, 0);
+            if text(h, id) == "1" {
+                words(445, y - 20, 68, 40, "提前", 16, false, INK, DT_RIGHT);
+                words(616, y - 20, 210, 40, "分钟（0–120）", 16, false, MUTED, 0);
             }
-            rule(427);
-            rule(490);
-            rule(605);
         }
-        2 => {
-            words(327, 103, 300, 45, "作息设置", 25, true, INK, 0);
-            for (x, s) in [(327, "每天开始"), (534, "结束时间"), (737, "修改截止")] {
-                words(x, 162, 176, 34, s, 15, false, MUTED, 0)
-            }
-            rule(315);
-            words(327, 330, 300, 40, "提前提醒", 18, true, INK, 0);
-            rect(dc, 324, 381, 608, 51, 14, BG);
-            words(
-                327,
-                459,
-                302,
-                42,
-                "随 Windows 登录自动运行",
-                15,
-                false,
-                INK,
-                0,
-            );
-            rule(605);
-        }
-        _ => unreachable!(),
+        words(141, 628, 186, 42, "登录时自动启动", 17, false, INK, 0);
     }
     RestoreDC(dc, saved);
 }
@@ -189,59 +180,63 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
     let mut bold = false;
     let mut align = DT_CENTER;
     let outer = match id {
-        1..=2 | 6 | 44..=48 => BG,
-        7 | 80 | 81 => DARK,
+        10..=12 | 80 | 81 => DARK,
+        13..=15 | 19 | 25 | 26 | 28 => BG,
         _ => WHITE,
     };
     match id {
         1..=2 => {
-            bg = if disabled { 0xdcebe3 } else { BG };
+            bg = if disabled { PALE } else { WHITE };
+            fg = if disabled { BLUE } else { MUTED };
             bold = disabled;
-            size = scale(15);
+            size = scale(17);
         }
-        6 | 27 | 28 => {
+        6 | 16 | 27 | 28 | 43 => {
             align = 0;
-            if id == 6 {
-                bg = BG;
-            }
-            fg = if id == 6 { 0x965235 } else { MUTED };
-            size = scale(16);
+            bg = outer;
+            fg = if id == 28 { 0xb32c40 } else { MUTED };
+            size = scale(17);
         }
         10..=12 => {
-            bg = MINT;
+            bg = DARK;
             align = 0;
-            fg = MUTED;
-            size = scale(17);
+            fg = PALE;
+            size = scale(20);
             if id == 11 {
-                size = scale(25);
+                size = scale(30);
                 bold = true;
-                fg = INK;
+                fg = WHITE;
             }
         }
         15 => {
-            bg = MINT;
-            fg = GREEN;
-            size = scale(15);
-        }
-        16..=18 => {
-            align = DT_RIGHT;
-            bold = true;
+            bg = PALE;
+            fg = BLUE;
             size = scale(16);
         }
-        14 | 26 | 69 | 92 => {
-            bg = if disabled { 0xc4d6ce } else { GREEN };
-            fg = WHITE;
+        18 => {
+            align = DT_RIGHT;
+            bold = true;
+            size = scale(19);
+        }
+        14 | 26 | 69 => {
+            bg = if disabled { 0xdce3f4 } else { BLUE };
+            fg = if disabled { MUTED } else { WHITE };
             bold = true;
         }
         21..=23 | 65 | 66 => {
-            bg = 0xe7f0eb;
+            bg = BG;
             bold = true;
-            size = scale(if id <= 23 { 21 } else { 19 });
+            size = scale(19);
         }
-        25 => {
+        25 | 41 | 42 => {
             let on = s == "1";
-            rect(dc, 0, 0, a, b, 0, WHITE);
-            rect(dc, 0, 0, a, b, b, if on { GREEN } else { 0xbbc9c2 });
+            rect(dc, 0, 0, a, b, 0, outer);
+            let color = match (on, disabled) {
+                (true, false) => BLUE,
+                (true, true) => 0x91a6d8,
+                (false, _) => 0xaeb9cb,
+            };
+            rect(dc, 0, 0, a, b, b, color);
             let pad = b / 6;
             rect(
                 dc,
@@ -252,51 +247,32 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
                 b,
                 WHITE,
             );
+            if item.itemState & ODS_FOCUS != 0 && item.itemState & ODS_NOFOCUSRECT == 0 {
+                DrawFocusRect(dc, &r);
+            }
             return;
         }
-        7 => {
-            bg = DARK;
-            fg = MINT;
-        }
-        19 => fg = GREEN,
-        44..=48 => {
-            let selected = selection(parent) == id;
-            bg = if selected { GREEN } else { BG };
-            if selected {
-                fg = WHITE
-            }
-        }
+        7 => fg = MUTED,
+        19 => fg = BLUE,
         80 => {
-            bg = MINT;
+            bg = PALE;
             bold = true;
         }
         81 => {
             bg = DARK;
-            fg = 0xbce6c6;
+            fg = 0xc7daff;
             size = scale(21);
-        }
-        91 => {
-            bold = true;
-            size = scale(18);
         }
         _ => {}
     }
-    if disabled && id > 3 && id != 26 {
-        fg = 0x95a59f
+    if disabled && matches!(id, 13 | 21..=23) {
+        fg = 0x697995
     }
     if item.itemState & ODS_SELECTED != 0 {
-        bg = 0xaccabb;
+        bg = 0xc9d9fa;
         fg = INK
     }
-    rect(
-        dc,
-        0,
-        0,
-        a,
-        b,
-        0,
-        if matches!(id, 10..=12) { bg } else { outer },
-    );
+    rect(dc, 0, 0, a, b, 0, outer);
     rect(dc, 0, 0, a, b, scale(14), bg);
     say(dc, r, &s, size, bold, fg, align);
     if id == 7 {

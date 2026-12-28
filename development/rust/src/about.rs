@@ -1,12 +1,12 @@
 //! Owned About window. The header and rows share a 460 x 570 coordinate system.
 use super::*;
-use theme::{moon, rect, rgb, say, CREAM, GREEN, INK, MUTED, WHITE};
+use theme::{moon, rect, rgb, say, CREAM, BLUE, INK, MUTED, WHITE};
 use windows_sys::Win32::UI::Controls::{
     DRAWITEMSTRUCT, EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_LINESCROLL, ODS_FOCUS,
     ODS_NOFOCUSRECT, ODS_SELECTED,
 };
-const NIGHT: u32 = 0x103e34;
-const LINE: u32 = 0xd9e6df;
+const NIGHT: u32 = 0x162a52;
+const LINE: u32 = 0xdfe5ee;
 const W: i32 = 460;
 const H: i32 = 570;
 const TOP: i32 = 242;
@@ -137,7 +137,7 @@ unsafe fn line(dc: HDC, points: &[(i32, i32)], color: u32) {
 unsafe fn badge(dc: HDC, x: i32, y: i32, kind: i32) {
     let saved = SaveDC(dc);
     SetWindowOrgEx(dc, -x, -y, null_mut());
-    let bg = 0xe2f3e7;
+    let bg = 0xe9efff;
     rect(dc, 0, 0, 60, 60, 60, bg);
     let outline = |x, y, w, h, r| {
         rect(dc, x, y, w, h, r, NIGHT);
@@ -212,7 +212,7 @@ unsafe fn header(dc: HDC, title: &str) {
         line(dc, &[(x - d, y), (x + d, y)], CREAM);
         line(dc, &[(x, y - d), (x, y + d)], CREAM);
     }
-    for (start, peak, color) in [(246, 440, 0x75a487), (311, 490, 0x40755f)] {
+    for (start, peak, color) in [(246, 440, 0x4868ad), (311, 490, 0x304f90)] {
         for x in start..W {
             let t = (x - start) as f64 / (peak - start) as f64;
             let height = (t * t * (3. - 2. * t) * if start == 246 { 46. } else { 32. }) as i32;
@@ -241,7 +241,7 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
             width,
             height,
             14,
-            if nav { GREEN } else { 0xeff7f2 },
+            if nav { BLUE } else { 0xf5f7fb },
         );
     }
     match id {
@@ -268,7 +268,7 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
                 true,
                 INK,
             );
-            line(dc, &[(389, 42), (396, 49), (389, 56)], GREEN);
+            line(dc, &[(389, 42), (396, 49), (389, 56)], BLUE);
         }
     }
     RestoreDC(dc, saved);
@@ -321,8 +321,8 @@ unsafe fn paint(h: HWND, target: HDC) {
                 badge(dc, 27, y + 25, i as i32);
                 let top = y + if b.is_empty() { 20 } else { 9 };
                 words(dc, 108, top, title, 21, true, INK);
-                words(dc, 108, top + 33, a, 16, false, 0x35453f);
-                words(dc, 108, top + 57, b, 16, false, 0x35453f);
+                words(dc, 108, top + 33, a, 16, false, 0x354562);
+                words(dc, 108, top + 57, b, 16, false, 0x354562);
                 if i < 3 {
                     rule(y + 109);
                 }
@@ -339,12 +339,12 @@ unsafe fn paint(h: HWND, target: HDC) {
                 "Copyright © 2026 SleepGate contributors",
                 15,
                 false,
-                0x35453f,
+                0x354562,
             );
             rule(228);
             let (first, max, size) = scroll_info(h);
             if max > 0 {
-                rect(dc, 443, TOP, 3, LEN, 3, 0xeff3f0);
+                rect(dc, 443, TOP, 3, LEN, 3, 0xeef2f8);
                 rect(
                     dc,
                     442,
@@ -352,7 +352,7 @@ unsafe fn paint(h: HWND, target: HDC) {
                     5,
                     size,
                     5,
-                    0x8ba99e,
+                    0x8ba0c7,
                 );
             }
         }

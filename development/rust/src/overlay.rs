@@ -59,12 +59,14 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
         );
     };
     rect(dc, 0, 0, r.right, r.bottom, 0, DARK);
+    stars(dc, 0, 0, r.right, (y - 9 * u).max(0));
+    ridges(dc, 0, r.bottom, r.right, (r.bottom / 9).min(3 * u));
     moon(dc, mid - u, y - 12 * u, u * 2, CREAM, DARK);
     line(
         "S L E E P G A T E",
         y - 9 * u,
         u * 3 / 4,
-        0xb1cabc,
+        0xbbcfff,
         false,
         DT_CENTER,
     );
@@ -81,8 +83,8 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
             true,
             DT_CENTER,
         );
-        line(&v.status, y - 4 * u, u, 0xe5dcac, false, DT_CENTER);
-        line("本次口令 · 64 位", y - 2 * u, u * 4 / 5, 0xadc7ba, false, 0);
+        line(&v.status, y - 4 * u, u, 0xd6e5ff, false, DT_CENTER);
+        line("本次口令 · 64 位", y - 2 * u, u * 4 / 5, 0xc9dbff, false, 0);
         let face = font(u * 3 / 2, "Consolas", 500);
         let old = SelectObject(dc, face);
         for row in 0..64 / n {
@@ -93,8 +95,8 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
                 top - u / 5,
                 right - left + u,
                 2 * u,
-                0,
-                0x213e37,
+                u / 2,
+                0x253f73,
             );
             rect(
                 dc,
@@ -102,8 +104,8 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
                 top + 2 * u,
                 right - left + u,
                 2 * u,
-                0,
-                0x91c2a9,
+                u / 2,
+                0x90ace3,
             );
             rect(
                 dc,
@@ -111,8 +113,8 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
                 top + 2 * u + 1,
                 right - left + u - 2,
                 2 * u - 2,
-                0,
-                0x102722,
+                u / 2,
+                0x0f203f,
             );
         }
         for (i, b) in v.target.iter().enumerate() {
@@ -127,9 +129,9 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
                 t.map_or(183, |x| *x as u16),
                 2 * u + u / 5,
                 match t {
-                    Some(x) if x == b => 0xbce6c6,
+                    Some(x) if x == b => 0xa8dbff,
                     Some(_) => 0xff9683,
-                    None => 0x527268,
+                    None => 0x627da9,
                 },
             );
             if v.pos == i || v.pos == 64 && i == 63 {
@@ -140,7 +142,7 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
                     2,
                     3 * u / 2,
                     0,
-                    0xbce6c6,
+                    0xa8dbff,
                 )
             }
         }
@@ -151,7 +153,7 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
             &format!("{}  {} / 64", v.note, v.typed.len()),
             bottom - u / 2,
             u * 4 / 5,
-            0xb6d4c4,
+            0xc9dbff,
             false,
             DT_RIGHT,
         );
@@ -163,7 +165,7 @@ pub unsafe fn paint(h: HWND, dc: HDC) {
             },
             bottom + 5 * u,
             u * 3 / 4,
-            0xb9ccbf,
+            0xbbcfff,
             false,
             DT_CENTER,
         );

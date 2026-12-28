@@ -64,29 +64,12 @@ pub unsafe fn current(h: HWND) -> i32 {
         .find(|&i| IsWindowEnabled(GetDlgItem(h, i)) == 0)
         .unwrap_or(1)
 }
-pub unsafe fn selection(h: HWND) -> i32 {
-    GetWindowLongPtrW(GetDlgItem(h, 24), GWLP_USERDATA) as i32
-}
-pub unsafe fn select(h: HWND, id: i32) {
-    SetWindowLongPtrW(GetDlgItem(h, 24), GWLP_USERDATA, id as _);
-    if id < 48 {
-        label(h, 24, ["5", "10", "15", "30"][(id - 44) as usize]);
+pub unsafe fn reminder_fields(h: HWND) {
+    for (toggle, field) in [(41, 24), (42, 29)] {
+        let show = current(h) == 2 && text(h, toggle) == "1";
+        ShowWindow(GetDlgItem(h, field), if show { SW_SHOW } else { SW_HIDE });
     }
-    ShowWindow(
-        GetDlgItem(h, 24),
-        if id == 48 && current(h) == 2 {
-            SW_SHOW
-        } else {
-            SW_HIDE
-        },
-    );
-    for i in 44..=48 {
-        InvalidateRect(GetDlgItem(h, i), null(), 0);
-    }
-    if id == 48 && IsWindowVisible(h) != 0 {
-        SetFocus(GetDlgItem(h, 24));
-        SendMessageW(GetDlgItem(h, 24), EM_SETSEL as _, 0, -1);
-    }
+    InvalidateRect(h, null(), 0);
 }
 pub unsafe fn page(h: HWND, p: i32) {
     let visible = IsWindowVisible(h) != 0;
@@ -98,83 +81,36 @@ pub unsafe fn page(h: HWND, p: i32) {
         if b.is_null() {
             continue;
         }
-        let show = if id == 24 {
-            p == 2 && selection(h) == 48
-        } else {
-            id / 10 == p || id / 10 == 4 && p == 2
-        };
+        if matches!(id, 24 | 29) {
+            continue;
+        }
+        let show = id / 10 == p || id / 10 == 4 && p == 2;
         ShowWindow(b, if show { SW_SHOW } else { SW_HIDE });
     }
     for id in 1..=2 {
         EnableWindow(GetDlgItem(h, id), (id != p) as i32);
     }
+    reminder_fields(h);
     label(h, 6, "");
     if visible {
         SendMessageW(h, WM_SETREDRAW, 1, 0);
     }
     RedrawWindow(h, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
-fn duration(m: i64) -> String {
-    match (m / 60, m % 60) {
-        (0, m) => format!("{m} 分钟"),
-        (h, 0) => format!("{h} 小时"),
-        (h, m) => format!("{h} 小时 {m} 分钟"),
-    }
+pub(crate) fn schedule_labels(e: &Engine) -> (String, String) {
+    let start = policy::clock(e.time("start"));
+    let end = policy::clock(e.time("end"));
+    let day = if end < start { "次日 " } else { "" };
+    (start, format!("{day}{end} 结束"))
 }
 pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked: bool) {
-    let next = e.next(t, "start");
     let end = e.next(t, "end");
-    let target = if blocked { end } else { next };
-    let seconds = ((target - t).num_milliseconds() + 999) / 1000;
-    let a = e.time("start");
-    let b = e.time("end");
     let released = !blocked && e.active(t, "start");
     let time = |k| policy::clock(e.time(k));
-    let rem = a - e.cfg["reminder_minutes"].as_i64().unwrap();
-    let value = if !e.enabled() {
-        duration((b - a).rem_euclid(1440))
-    } else if seconds < 60 {
-        format!("{seconds} 秒")
-    } else {
-        duration(seconds / 60)
-    };
-    let desc = format!(
-        "{} {} {}",
-        if target.date() == t.date() {
-            "今天"
-        } else {
-            "明天"
-        },
-        target.format("%H:%M"),
-        if blocked {
-            "结束"
-        } else if released {
-            "恢复锁屏"
-        } else {
-            "开始"
-        }
-    );
-    label(
-        h,
-        10,
-        if !e.enabled() {
-            "每天计划锁屏"
-        } else if blocked {
-            "距离本次结束还有"
-        } else {
-            "距离下次锁屏还有"
-        },
-    );
-    label(h, 11, &value);
-    label(
-        h,
-        12,
-        if e.enabled() {
-            &desc
-        } else {
-            "启用后每天执行"
-        },
-    );
+    let (start, finish) = schedule_labels(e);
+    label(h, 10, "每日开始锁屏");
+    label(h, 11, &start);
+    label(h, 12, &finish);
     label(
         h,
         15,
@@ -188,31 +124,22 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
             "•  计划已启用"
         },
     );
-    label(
-        h,
-        16,
-        &format!(
-            "{}    —    {}{}",
-            time("start"),
-            if b < a { "次日 " } else { "" },
-            time("end")
-        ),
-    );
-    label(
-        h,
-        17,
-        &format!(
-            "{}{}",
-            if rem < 0 { "前一天 " } else { "" },
-            policy::clock(rem)
-        ),
-    );
-    let cut = if locked {
-        format!("已锁定至 {}", end.format("%m月%d日 %H:%M"))
+    label(h, 18, &format!("每天 {}", time("cutoff")));
+    let cut = format!("已锁定至 {}", end.format("%m月%d日 %H:%M"));
+    let rule = if locked {
+        cut.clone()
     } else {
-        format!("每天 {}", time("cutoff"))
+        format!(
+            "截止后至{} {}，不能修改计划、停用或退出。",
+            if e.time("end") < e.time("cutoff") {
+                "次日"
+            } else {
+                ""
+            },
+            time("end")
+        )
     };
-    label(h, 18, &cut);
+    label(h, 16, &rule);
     label(
         h,
         14,
@@ -223,7 +150,7 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
         },
     );
     EnableWindow(GetDlgItem(h, 13), (e.enabled() && !locked) as i32);
-    for i in [21, 22, 23, 24, 25, 44, 45, 46, 47, 48] {
+    for i in [21, 22, 23, 24, 25, 29, 41, 42] {
         EnableWindow(GetDlgItem(h, i), (!locked) as i32);
     }
     if locked {
@@ -233,18 +160,35 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
         summary(h, &e.cfg)
     }
 }
+fn lead_minutes(input: &str) -> Option<u8> {
+    if !input.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    input.parse::<u8>().ok().filter(|&m| m <= 120)
+}
 pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
     let mut c = cfg.clone();
     for (id, k) in [(21, "start"), (22, "end"), (23, "cutoff")] {
         c[k] = json!(text(h, id))
     }
-    let m = text(h, 24);
-    if !m.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("提前提醒请输入 1 到 120 分钟".into());
+    for (toggle, field, enabled, minutes, name) in [
+        (41, 24, "reminder_enabled", "reminder_minutes", "锁屏"),
+        (
+            42,
+            29,
+            "cutoff_reminder_enabled",
+            "cutoff_reminder_minutes",
+            "截止",
+        ),
+    ] {
+        let on = text(h, toggle) == "1";
+        c[enabled] = json!(on);
+        if on {
+            let value = lead_minutes(&text(h, field))
+                .ok_or_else(|| format!("{name}提醒请输入 0 到 120 的整数"))?;
+            c[minutes] = json!(value);
+        }
     }
-    c["reminder_minutes"] = json!(m
-        .parse::<u64>()
-        .map_err(|_| "提前提醒请输入 1 到 120 分钟")?);
     c["enabled"] = json!(true);
     c["keyboard_guard"] = json!(true);
     c["autostart"] = json!(text(h, 25) == "1");
@@ -252,7 +196,15 @@ pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
     Ok(c)
 }
 pub unsafe fn summary(h: HWND, cfg: &Value) {
-    let a = text(h, 21);
+    label(
+        h,
+        43,
+        if text(h, 22) < text(h, 21) {
+            "结束时间（次日）"
+        } else {
+            "结束时间"
+        },
+    );
     let b = text(h, 22);
     let d = text(h, 23);
     label(
@@ -265,17 +217,7 @@ pub unsafe fn summary(h: HWND, cfg: &Value) {
     );
     match form(h, cfg) {
         Ok(c) => {
-            label(
-                h,
-                28,
-                &format!(
-                    "每天锁屏 {}",
-                    duration(
-                        (policy::minutes(&b).unwrap() - policy::minutes(&a).unwrap())
-                            .rem_euclid(1440)
-                    )
-                ),
-            );
+            label(h, 28, "");
             label(
                 h,
                 26,
@@ -343,7 +285,7 @@ pub unsafe fn picker(h: HWND, id: i32) -> Result<HWND> {
     SetFocus(GetDlgItem(popup, 69));
     Ok(popup)
 }
-pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
+pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     let mut area: RECT = zeroed();
     SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0);
     let dpi = GetDpiForSystem();
@@ -369,28 +311,18 @@ pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
         r.right - r.left,
         r.bottom - r.top,
     );
-    let warn = window(
-        "SleepGateNative",
-        "睡前提醒",
-        WS_CAPTION | WS_SYSMENU,
-        WS_EX_TOPMOST,
-        (area.right - px(440)) / 2,
-        (area.bottom - px(200)) / 2,
-        px(440),
-        px(210),
-    );
-    if h.is_null() || warn.is_null() {
+    if h.is_null() {
         return Err(error());
     }
     let add = |id, title: &str, x, y, a, b| {
-        let static_text = matches!(id,6|10..=12|15..=18|27|28|91);
+        let static_text = matches!(id,6|10..=12|15..=18|27|28|43);
         let style = if static_text {
             13
         } else {
             BS_OWNERDRAW as u32 | WS_TABSTOP
         };
         let item = control(
-            if id > 90 { warn } else { h },
+            h,
             id,
             if static_text { "STATIC" } else { "BUTTON" },
             title,
@@ -406,74 +338,66 @@ pub unsafe fn setup(e: &Engine) -> Result<(HWND, HWND)> {
         }
         Ok(())
     };
-    for (i, title) in ["首页", "设置"].iter().enumerate() {
-        add(1 + i as i32, title, 285 + 68 * i as i32, 26, 66, 35)?
-    }
-    add(6, "", 501, 24, 466, 36)?;
-    add(10, "", 355, 188, 260, 32)?;
-    add(11, "", 354, 226, 310, 64)?;
-    add(12, "", 355, 292, 265, 32)?;
-    add(13, "停用计划", 818, 625, 114, 40)?;
-    add(14, "设置计划", 325, 625, 119, 40)?;
-    add(15, "", 811, 108, 121, 34)?;
-    for i in 0..3 {
-        add(16 + i, "", 490, 371 + 63 * i, 439, 44)?
-    }
-    for (i, k) in ["start", "end", "cutoff"].iter().enumerate() {
-        add(
-            21 + i as i32,
-            e.cfg[k].as_str().unwrap(),
-            325 + 206 * i as i32,
-            201,
-            193,
-            52,
-        )?;
-    }
-    add(27, "", 327, 267, 605, 35)?;
-    add(28, "", 327, 627, 450, 36)?;
-    add(26, "保存并启用", 810, 625, 122, 40)?;
-    for (i, title) in ["5 分钟", "10 分钟", "15 分钟", "30 分钟", "自定义"]
-        .iter()
-        .enumerate()
-    {
-        add(44 + i as i32, title, 332 + 119 * i as i32, 387, 113, 40)?
-    }
-    let edit = control(
-        h,
-        24,
-        "EDIT",
-        &e.cfg["reminder_minutes"].to_string(),
-        WS_TABSTOP | WS_BORDER | ES_CENTER as u32,
-        px(810),
-        px(441),
-        px(112),
-        px(29),
-        font(px(17), "Microsoft YaHei UI", 500),
-    );
-    SendMessageW(edit, EM_SETLIMITTEXT as _, 8, 0);
-    add(
-        25,
-        if e.cfg["autostart"] == true { "1" } else { "0" },
-        889,
-        470,
-        42,
-        24,
-    )?;
-    add(19, "预览锁屏", 456, 625, 108, 40)?;
-    add(7, concat!("v", env!("CARGO_PKG_VERSION")), 26, 677, 114, 40)?;
-    add(91, "", 24, 22, 380, 48)?;
-    add(92, "知道了", 135, 90, 154, 40)?;
+    add(1, "首页", 248, 18, 86, 40)?;
+    add(2, "设置", 344, 18, 86, 40)?;
+    add(6, "", 450, 18, 345, 40)?;
+    add(7, concat!("v", env!("CARGO_PKG_VERSION")), 820, 18, 112, 40)?;
+    add(10, "", 120, 215, 310, 40)?;
+    add(11, "", 116, 258, 330, 94)?;
+    add(12, "", 120, 358, 320, 40)?;
+    add(13, "停用计划", 80, 625, 132, 48)?;
+    add(19, "预览锁屏", 624, 625, 132, 48)?;
+    add(14, "设置计划", 772, 625, 148, 48)?;
+    add(15, "", 772, 111, 148, 40)?;
+    add(16, "", 112, 528, 760, 40)?;
+    add(18, "", 590, 476, 296, 40)?;
+
+    add(21, e.cfg["start"].as_str().unwrap(), 112, 251, 370, 52)?;
+    add(43, "", 518, 207, 360, 38)?;
+    add(22, e.cfg["end"].as_str().unwrap(), 518, 251, 370, 52)?;
+    let switch =
+        |id, key: &str, x, y| add(id, if e.cfg[key] == true { "1" } else { "0" }, x, y, 48, 26);
+    let minutes = |id, key: &str, y| {
+        let edit = control(
+            h,
+            id,
+            "EDIT",
+            &e.cfg[key].to_string(),
+            WS_TABSTOP | WS_BORDER | ES_CENTER as u32,
+            px(520),
+            px(y),
+            px(84),
+            px(32),
+            font(px(19), "Microsoft YaHei UI", 500),
+        );
+        if edit.is_null() {
+            return Err(error());
+        }
+        SendMessageW(edit, EM_SETLIMITTEXT as _, 8, 0);
+        Ok(())
+    };
+    switch(41, "reminder_enabled", 840, 342)?;
+    minutes(24, "reminder_minutes", 339)?;
+    add(23, e.cfg["cutoff"].as_str().unwrap(), 690, 426, 198, 46)?;
+    add(27, "", 112, 477, 765, 38)?;
+    switch(42, "cutoff_reminder_enabled", 840, 548)?;
+    minutes(29, "cutoff_reminder_minutes", 545)?;
+    switch(25, "autostart", 80, 636)?;
+    add(28, "", 332, 629, 422, 40)?;
+    add(26, "保存并启用", 772, 625, 148, 48)?;
     page(h, 1);
-    select(
-        h,
-        match e.cfg["reminder_minutes"].as_i64() {
-            Some(5) => 44,
-            Some(10) => 45,
-            Some(15) => 46,
-            Some(30) => 47,
-            _ => 48,
-        },
-    );
     summary(h, &e.cfg);
-    Ok((h, warn))
+    let now = Local::now().naive_local();
+    home(h, e, now, false, e.active(now, "cutoff"));
+    Ok(h)
+}
+
+#[test]
+fn schedule_fields() {
+    for bad in ["", "121", "256", "-1", "0.5", "1e2", "+1", " 5"] {
+        assert_eq!(lead_minutes(bad), None);
+    }
+    for m in 0..=120 {
+        assert_eq!(lead_minutes(&m.to_string()), Some(m));
+    }
 }

@@ -145,9 +145,8 @@ fn countdown(n: i64) -> String {
 struct App {
     e: Engine,
     h: HWND,
-    warn: HWND,
     popup: HWND,
-    reminded: Option<NaiveDateTime>,
+    reminded: [Option<NaiveDateTime>; 2],
     sandbox: bool,
     tray: bool,
     screens: Vec<HWND>,
@@ -166,6 +165,10 @@ impl App {
             } else {
                 self.popup
             });
+        if h == self.h {
+            let t = Local::now().naive_local();
+            home(h, &self.e, t, false, self.e.active(t, "cutoff"));
+        }
         ShowWindow(h, SW_RESTORE);
         SetForegroundWindow(h);
         SetFocus(h);
@@ -196,9 +199,6 @@ impl App {
             ..Default::default()
         });
         self.screens = overlay::create(preview)?;
-        if !preview && IsWindowVisible(self.warn) != 0 {
-            ShowWindow(self.warn, SW_HIDE);
-        }
         if !preview && !self.sandbox {
             self.hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(guard), module(), 0);
             if self.hook.is_null() {
@@ -267,25 +267,14 @@ impl App {
                 );
             }
         }
-        if let Some(start) = self.e.reminder(t).filter(|_| !blocked) {
-            label(
-                self.warn,
-                91,
-                &format!(
-                    "请保存工作，{} 后锁屏",
-                    countdown((start - t).num_seconds() + 1)
-                ),
-            );
-            if self.reminded != Some(start) {
-                self.reminded = Some(start);
-                ShowWindow(self.warn, SW_SHOWNOACTIVATE);
-            }
-        } else {
-            if IsWindowVisible(self.warn) != 0 {
-                ShowWindow(self.warn, SW_HIDE);
-            }
-            if !self.e.enabled() {
-                self.reminded = None;
+        if self.tray && !self.sandbox {
+            for (i, last) in self.reminded.iter_mut().enumerate() {
+                let cutoff = i == 1;
+                if let Some(target) = self.e.reminder(t, cutoff) {
+                    if *last != Some(target) && notify(self.h, cutoff, target, t) {
+                        *last = Some(target);
+                    }
+                }
             }
         }
         if IsWindowVisible(self.h) != 0 {
@@ -362,17 +351,15 @@ impl App {
             21..=23 if self.popup.is_null() && !self.e.active(t, "cutoff") => {
                 self.popup = picker(h, id)?;
             }
-            24 if a >> 16 == EN_CHANGE as usize => {
+            24 | 29 if a >> 16 == EN_CHANGE as usize => {
                 summary(h, &self.e.cfg);
                 label(h, 6, "");
             }
-            25 => {
-                label(h, 25, if text(h, 25) == "1" { "0" } else { "1" });
-                summary(h, &self.e.cfg);
-                label(h, 6, "");
-            }
-            44..=48 => {
-                select(h, id);
+            25 | 41 | 42 if !self.e.active(t, "cutoff") => {
+                label(h, id, if text(h, id) == "1" { "0" } else { "1" });
+                if id != 25 {
+                    reminder_fields(h);
+                }
                 summary(h, &self.e.cfg);
                 label(h, 6, "");
             }
@@ -413,12 +400,6 @@ impl App {
                         self.close_overlay();
                     }
                 }
-            }
-            92 => {
-                ShowWindow(self.warn, SW_HIDE);
-            }
-            100 if owner == self.warn => {
-                ShowWindow(owner, SW_HIDE);
             }
             100 if owner == h => {
                 if self.tray || self.sandbox {
@@ -599,7 +580,7 @@ unsafe fn start() -> Result<()> {
             return Err(error());
         }
     }
-    let (h, warn) = setup(&e)?;
+    let h = setup(&e)?;
     // Override any launcher grouping before the first ShowWindow.
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
@@ -611,12 +592,11 @@ unsafe fn start() -> Result<()> {
     }
     let result = App {
         h,
-        warn,
         popup: null_mut(),
         e,
         sandbox,
         tray: false,
-        reminded: None,
+        reminded: [None; 2],
         screens: vec![],
         preview: false,
         hook: null_mut(),
