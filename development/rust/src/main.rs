@@ -751,6 +751,10 @@ unsafe fn start() -> Result<()> {
     if alias {
         return Err("测试目录不能指向正式数据目录".into());
     }
+    // Settings accept only digits and ':' and the overlay handles physical keys.
+    // Opt this UI thread out of IME composition before creating any windows.
+    // Keep the per-overlay fallback for systems where this call fails.
+    windows_sys::Win32::UI::Input::Ime::ImmDisableIME(GetCurrentThreadId());
     SetCurrentProcessExplicitAppUserModelID(w(APP_ID).as_ptr());
     let event = singleton(&dir)?;
     let e = Engine::load(dir)?;
