@@ -8,7 +8,7 @@
 
 **Windows 10 / 11 x64** · 离线运行 · 无需注册 · MIT 许可
 
-[**下载 Windows 免安装包 · v1.2**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows.zip.sha256)
+[**下载 Windows 安装包 · v1.2**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows.zip.sha256)
 
 </div>
 
@@ -20,8 +20,8 @@
 
 ## 下载与使用
 
-1. 下载上方的 `SleepGate-v1.2.0-windows.zip`，解压到一个打算长期保留的文件夹。GitHub 自动生成的 `Source code` 是源码，运行程序请选择文件名带 `windows` 的 ZIP。
-2. 双击 `SleepGate.exe`。无需安装 Python 或 Rust。先在首页预览，按 Enter 返回。
+1. 选择一种方式。**安装版**双击 MSI，按中文向导安装到当前用户目录，再从开始菜单打开 SleepGate。**免安装版**将 ZIP 完整解压到固定文件夹，双击 `SleepGate.exe`。两种方式使用相同的程序，无需安装 Python 或 Rust。
+2. 在首页点击「预览锁屏」，按 Enter 返回。安装包未做代码签名，下载后可按下方步骤核对文件。
 3. 打开「设置」，填写开始时间、次日结束时间和修改截止时间。可以直接键入 `2330`，也可以点击时钟选择。确认后点「启用计划」，后续调整点「保存计划」。
 4. 按需开启锁屏提醒、截止提醒和「登录时自动启动」。开关立即生效，提前分钟数填 **1～120 的整数**，离开输入框后自动保存。提醒通过 Windows 通知发送。
 5. 关闭主窗口后程序留在系统托盘。再次打开程序或点击托盘图标即可回到主窗口。
@@ -62,20 +62,23 @@
 
 **数据存在哪里？** 计划和状态默认保存在 `%LOCALAPPDATA%\SleepGate` 下的 `config.json` 和 `state.json`。临时口令只保留在内存中。程序离线运行，不需要账号。
 
-**怎么更新？** 在允许修改时，从托盘选择「退出并停用定时限制」，将新版 ZIP 解压到原程序目录。重新启动后检查时间，并重新启用计划。保留原来的数据目录。
+**怎么更新？** 在允许修改时，从托盘选择「退出并停用定时限制」，安装版运行新版 MSI，免安装版将新版 ZIP 解压到原程序目录。重新启动后检查时间，并重新启用计划。保留原来的数据目录。
 
-**怎么卸载？** 在允许修改时关闭「登录时自动启动」，从托盘退出并停用计划，再删除解压的程序文件夹。若要保留计划和历史，保留数据目录即可。
+**怎么卸载？** 在允许修改时关闭「登录时自动启动」，从托盘退出并停用计划，安装版从 Windows 设置的应用列表卸载 SleepGate，免安装版删除解压的程序文件夹。若要保留计划和历史，保留数据目录即可。
 
 <details>
 <summary>可选步骤 · 校验 v1.2 下载文件</summary>
 
-在 ZIP 所在文件夹中打开 PowerShell，运行以下命令。
+在下载目录打开 PowerShell，运行与你下载的文件对应的命令。
 
 ```powershell
+Get-FileHash .\SleepGate-v1.2.0-windows-x64.msi -Algorithm SHA256
 Get-FileHash .\SleepGate-v1.2.0-windows.zip -Algorithm SHA256
 ```
 
-结果应与同版本的 `.sha256` 文件一致。v1.2.0 的 ZIP 摘要为
+安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.0/SleepGate-v1.2.0-windows-x64.msi.sha256)，SHA-256 为 `2ff427a7e0b5248cfe7ff8151f4c46aa8ad777c3b2fe53471e95feeef2b9cedd`。
+
+免安装 ZIP 的 SHA-256 为
 
 ```text
 30a4bfe0132271d9a76e9f4d209e8fdc58f9eb64897fd2e370eebd833f01ed9a

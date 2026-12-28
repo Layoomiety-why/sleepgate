@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="SleepGate" Manufacturer="SleepGate contributors"
+           Language="2052" Codepage="936" Version="$(var.Version)"
+           UpgradeCode="F9493DE1-7D28-43ED-B7A5-85B46F08BAA0">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" SummaryCodepage="936" />
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 SleepGate。" />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Layoomiety-why/sleepgate" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown" />
+    <Icon Id="AppIcon" SourceFile="icon.ico" />
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="Programs" Name="Programs">
+          <Directory Id="InstallDir" Name="SleepGate">
+            <Component Id="Application" Guid="23F7AB7A-930C-4E90-8308-86B74DE60DA7" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\SleepGate\Installer" Name="Version"
+                             Type="string" Value="[ProductVersion]" KeyPath="yes" />
+              <File Id="Program" Source="SleepGate.exe" Checksum="yes" />
+              <File Id="Guide" Source="README.md" />
+              <File Id="LicenseText" Source="LICENSE" />
+              <File Id="Notices" Source="THIRD_PARTY_NOTICES.txt" />
+              <File Id="ReleaseInfo" Source="release-manifest.json" />
+              <File Id="ReleaseNotes" Source="release-notes.md" />
+              <File Id="FileHashes" Source="SHA256SUMS.txt" />
+              <RemoveFolder Id="RemoveApp" On="uninstall" />
+              <RemoveFolder Id="RemoveEmptyPrograms" Directory="Programs" On="uninstall" />
+            </Component>
+            <Directory Id="Licenses" Name="licenses">
+              <Component Id="Libraries" Guid="E16B00D0-2DBA-499B-8B1D-4F888B867862" Win64="yes">
+                <RegistryValue Root="HKCU" Key="Software\SleepGate\Installer" Name="Libraries"
+                               Type="integer" Value="1" KeyPath="yes" />
+                <File Id="RustLicense" Source="licenses\rust-library.html" />
+                <RemoveFolder Id="RemoveLicenses" On="uninstall" />
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenu" Guid="08523620-A19D-480D-B911-70CE225A641B" Win64="yes">
+          <Shortcut Id="Shortcut" Name="SleepGate" Target="[InstallDir]SleepGate.exe"
+                    WorkingDirectory="InstallDir" Icon="AppIcon" />
+          <RegistryValue Root="HKCU" Key="Software\SleepGate\Installer" Name="StartMenu"
+                         Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="SleepGate" Level="1">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="Libraries" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+  </Product>
+</Wix>

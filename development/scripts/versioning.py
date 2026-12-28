@@ -391,7 +391,12 @@ def check_release_assets(remote_assets, expected_sizes, complete=False):
     return names
 
 
-def publish(version, repo=None, verify_download=False):
+def installer_assets(version):
+    manifest = ROOT / 'docs/installers.json'
+    return read_json(manifest).get(version, {}) if manifest.exists() else {}
+
+
+def publish(version, repo=None, verify_download=False, add_installer=False):
     entry = entry_for(version)
     verify_source(entry)
     if repo is None:
@@ -415,6 +420,13 @@ def publish(version, repo=None, verify_download=False):
     diagnostic = diagnose_package(archive, entry)
     assets = (archive, sidecar)
     expected_sizes = {asset.name: asset.stat().st_size for asset in assets}
+    extras = installer_assets(version)
+    if add_installer and not extras:
+        raise RuntimeError('No verified installer registered for this release')
+    for name, spec in extras.items():
+        if name not in (f'SleepGate-{tag}-windows-x64.msi', f'SleepGate-{tag}-windows-x64.msi.sha256'):
+            raise RuntimeError('Unexpected installer name')
+        expected_sizes[name] = spec['size']
     view_args = ['release', 'view', tag, '--repo', repo, '--json', 'isDraft,assets,url']
     result = subprocess.run([gh_path(), *view_args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
@@ -435,6 +447,15 @@ def publish(version, repo=None, verify_download=False):
             if not state['isDraft']:
                 raise RuntimeError('Published release is incomplete; refusing asset replacement')
             gh('release', 'upload', tag, asset, '--repo', repo, env=env)
+    missing = extras.keys() - names
+    if missing:
+        if not add_installer or state['isDraft'] or repo != PUBLIC_REPO:
+            raise RuntimeError('Missing MSI assets require explicit publication to the canonical release')
+        paths = [EVIDENCE / 'installers' / name for name in sorted(missing)]
+        for path in paths:
+            if path.stat().st_size != extras[path.name]['size'] or sha(path) != extras[path.name]['sha256']:
+                raise RuntimeError('Installer checksum mismatch')
+        gh('release', 'upload', tag, *paths, '--repo', repo, env=env)
     uploaded = json.loads(gh(*view_args, env=env))
     check_release_assets(uploaded['assets'], expected_sizes, complete=True)
     if verify_download:
@@ -454,6 +475,10 @@ def publish(version, repo=None, verify_download=False):
     if final['isDraft']:
         raise RuntimeError('Release publication did not complete')
     check_release_assets(final['assets'], expected_sizes, complete=True)
+    for asset in final['assets']:
+        name = asset['name']
+        if name in extras and asset.get('digest') != 'sha256:' + extras[name]['sha256']:
+            raise RuntimeError('Published installer checksum mismatch')
     record = {'version': version, 'git_commit': entry['git_commit'], 'exe_sha256': entry['exe_sha256'],
               'zip_sha256': sha(archive), 'asset_names': sorted(expected_sizes), 'url': final['url'],
               'remote_assets_verified': True, 'remote_download_verified': verify_download,
@@ -744,6 +769,7 @@ def main():
     release.add_argument('--publish', action='store_true')
     release.add_argument('--verify-download', action='store_true', help='Explicitly download and recheck release assets')
     release.add_argument('--repo')
+    release.add_argument('--add-installer', action='store_true')
     retention_parser = sub.add_parser('retention')
     retention_parser.add_argument('--apply', action='store_true')
     retention_parser.add_argument('--milestone', action='append', default=[])
@@ -771,7 +797,7 @@ def main():
         register(args.version, args.manifest, args.exe)
     elif args.command == 'release':
         if args.publish:
-            publish(args.version, args.repo, verify_download=args.verify_download)
+            publish(args.version, args.repo, verify_download=args.verify_download, add_installer=args.add_installer)
         else:
             package(args.version, args.exe)
     elif args.command == 'retention':

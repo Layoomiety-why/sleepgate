@@ -78,3 +78,19 @@ python -B development/scripts/versioning.py audit
 ```
 
 保留测试只使用临时目录，包括真实目录链接边界测试；不会修改正式配置、启动项或运行实例。日常更新仅进行后台检查。
+
+## 可选 Windows 安装向导
+
+安装版使用 [WiX 3.14.1](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm) 的 wix314-binaries.zip，解压到忽略目录 `.tools/wix314`。它仅用于打包。先完成原生 ZIP 发布，再从已核验的发布包生成 MSI。以下以 v1.2.0 为例，已发布的同名文件不能覆盖。
+
+```powershell
+python -B development/scripts/build_installer.py 1.2.0
+```
+
+脚本核对原 ZIP，生成中文、仅限当前用户的安装向导，并解包逐文件比对。默认输出到 `verification/version-management/installers/`。MSI 包标识每次生成，重新构建的文件哈希可能变化。发布前检查安装表，生成同名 .sha256 文件（UTF-8、LF，摘要与文件名之间两个空格），将两份文件的实际字节数和 SHA-256 登记到 [installers.json](installers.json)。仅在首次追加附件时使用以下命令。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File development/scripts/release.ps1 -Version 1.2.0 -Publish -AddInstaller
+```
+
+后续日常核验不带 -AddInstaller。原 ZIP 保持不变，安装附件按登记的大小和 GitHub 提供的 SHA-256 核对。安装包不修改用户计划或登录启动项，不创建桌面快捷方式。

@@ -375,6 +375,28 @@ class PublicationTests(unittest.TestCase):
             v.publish('0.3.2', 'test/repo')
         self.assertTrue(self.state['isDraft'])
 
+    def test_installer_needs_explicit_request_and_verified_digest(self):
+        name = 'SleepGate-v0.3.2-windows-x64.msi'
+        path = self.root / 'evidence/installers' / name
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'installer')
+        digest = v.sha(path)
+        v.write_json(self.root / 'docs/installers.json', {'0.3.2': {name: dict(size=9, sha256=digest)}})
+        self.state.update(isDraft=False, assets=[dict(name=p.name, size=p.stat().st_size)
+                                                for p in (self.archive, self.sidecar)])
+        with self.assertRaisesRegex(RuntimeError, 'explicit publication'):
+            v.publish('0.3.2', v.PUBLIC_REPO)
+        path.write_bytes(b'corrupted')
+        with self.assertRaisesRegex(RuntimeError, 'checksum mismatch'):
+            v.publish('0.3.2', v.PUBLIC_REPO, add_installer=True)
+        self.assertFalse(any(a[:2] == ('release', 'upload') for a in self.commands))
+        path.write_bytes(b'installer')
+        with self.assertRaisesRegex(RuntimeError, 'Published installer checksum'):
+            v.publish('0.3.2', v.PUBLIC_REPO, add_installer=True)
+        self.state['assets'][-1]['digest'] = 'sha256:' + digest
+        v.publish('0.3.2', v.PUBLIC_REPO)
+        self.assertEqual(sum(a[:2] == ('release', 'upload') for a in self.commands), 1)
+
     def test_incomplete_published_release_is_not_modified(self):
         self.state['isDraft'] = False
         with self.assertRaisesRegex(RuntimeError, 'incomplete'):
