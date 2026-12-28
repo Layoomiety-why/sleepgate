@@ -643,6 +643,33 @@
       },
       "exe_sha256": "11897cb9a92d7419ceed88b2884457a9079299193118f3454b169f8f484a292a",
       "historical_import": false
+    },
+    {
+      "version": "1.1.0",
+      "git_commit": "58dbfecc705690ef11283cf29e7f2b54a4f64a07",
+      "source_path": "development/rust",
+      "source_sha256": {
+        "Cargo.lock": "ae16a70b17267067e21b0d66995f0e625754e213bebe1fec88ab8afa79d98dfc",
+        "Cargo.toml": "e5e219fb1bf281bc21f630df022042979ffe83b17dba3491f17f1b1abda4ab58",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "README.md": "2e083829e8177eaf71cc23284eff38f40b814b41ca25fad5d0e1373131dbf92c",
+        "THIRD_PARTY_NOTICES.txt": "a0d4c8e42566be101e164fd38a13e02011e05e086026d4a6404bdb285a91fb94",
+        "app.manifest": "9cf8c5ed98c8ace02c4121e5245e7021d3986b35eb772c8ebc3666e6222061d6",
+        "app.rc": "4eb9a82ce39449de2e6a089582c70da963118ff1f9f044db591e78826e0d183e",
+        "build.ps1": "928208d809b4d3237bd8ab37624984edf2c95a21e62273c79a4602fd719fb832",
+        "build.rs": "bc9711ff46e5bfe6bdfba191bda5b63352075c44e006ca181e8d5ea71a9a9fa1",
+        "icon.ico": "acebb6d2d44565c9b48bd2843d94011153c8afbf0b2af19442879235bfbfe769",
+        "src/about.rs": "e4519951389aafe716f30f27efc8a5bbcd6e7c2cb487b15d114dc4fe716d7220",
+        "src/checks.rs": "902f164c6579321eb33694c106d2b7e486fdd13fceec7c837e5dd45a446c273d",
+        "src/main.rs": "64535f2ccedec6ce2564efc23c9a52101607031cbd74db404ef2614fa0909fa4",
+        "src/overlay.rs": "99884a996d2fc060d96a751e4d854923369fb6c40dd0c3aaf4135845cbb59162",
+        "src/platform.rs": "4f0869b9a31f5e80a8284c12c67ccfb7dd0bddb6d153145415acb9133dafcedc",
+        "src/policy.rs": "5c44e940cc4a28c070394e1162af056ffb402a6de497e00c6fe4a8784641072e",
+        "src/theme.rs": "62284020ddbf7fdff8148922f3c10256397f9ae8089c6f0822010f2ae0f69beb",
+        "src/ui.rs": "29a34ec272dd1d35e844dbc1fd02f68eba640d13e50a966c46f97000ec18b546"
+      },
+      "exe_sha256": "e9ee5054d301620c8321c6bbd44ef4a3f6090cc87ef613292d05c4f427815a44",
+      "historical_import": false
     }
   ]
 }
