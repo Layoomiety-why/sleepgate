@@ -133,6 +133,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
 }
 unsafe extern "system" fn lock_proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
     match m {
+        WM_SETFOCUS | WM_INPUTLANGCHANGE => {
+            overlay::english_only(h);
+            DefWindowProcW(h, m, a, b)
+        }
+        WM_INPUTLANGCHANGEREQUEST | WM_IME_CHAR | WM_IME_COMPOSITION => 0,
         WM_PAINT => {
             let mut ps = zeroed();
             let dc = BeginPaint(h, &mut ps);
@@ -554,17 +559,24 @@ impl App {
     unsafe fn run(&mut self, background: bool, preview: bool) -> Result<()> {
         let restart = RegisterWindowMessageW(w("TaskbarCreated").as_ptr());
         self.tray = !self.sandbox && tray(self.h, NIM_ADD);
-        if !background {
-            self.show()
-        }
-        if preview {
-            self.open(true)?
-        }
         if SetTimer(self.h, 1, 1000, None) == 0 {
             return Err(error());
         }
         if let Err(s) = self.tick() {
             label(self.h, 6, &s)
+        }
+        // Reconcile persisted releases and the current time before showing
+        // settings or letting a preview replace a live restriction.
+        if self.screens.is_empty() {
+            if !background {
+                self.show()
+            }
+            if preview {
+                self.open(true)?;
+                if let Err(s) = self.tick() {
+                    label(self.h, 6, &s)
+                }
+            }
         }
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
@@ -672,10 +684,16 @@ impl App {
                 && (matches!(m.message, WM_CHAR | WM_KEYDOWN)
                     || m.message == WM_LBUTTONDOWN && parent == m.hwnd)
             {
-                if m.message == WM_KEYDOWN {
-                    TranslateMessage(&m);
+                // Do not translate a second time through the active system IME.
+                if m.message == WM_CHAR {
+                    continue;
                 }
-                let id = overlay::input(parent, &self.screens, m.message, m.wParam, m.lParam);
+                let (msg, key) = if m.message == WM_KEYDOWN {
+                    overlay::key_event(m.wParam, m.lParam)
+                } else {
+                    (m.message, m.wParam)
+                };
+                let id = overlay::input(parent, &self.screens, msg, key, m.lParam);
                 if id != 0 {
                     self.action(parent, id, 0)
                 } else {

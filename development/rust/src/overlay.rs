@@ -316,6 +316,65 @@ fn input_bounds(l: Layout, len: usize, first: usize, last: usize) -> [RECT; 2] {
         band(bottom - u / 2, bottom + u),
     ]
 }
+// Keep English input scoped to these short-lived HWNDs. The default IME
+// context belongs to the thread: never change its open mode or destroy it.
+pub unsafe fn english_only(h: HWND) {
+    windows_sys::Win32::UI::Input::Ime::ImmAssociateContext(h, null_mut());
+}
+
+fn english_key(vk: usize, scan: usize, shift: bool, caps: bool) -> Option<u8> {
+    match vk {
+        13 => return Some(13),
+        0x60..=0x69 => return Some(b'0' + (vk - 0x60) as u8),
+        0x6a => return Some(b'*'),
+        0x6b => return Some(b'+'),
+        0x6d => return Some(b'-'),
+        0x6e => return Some(b'.'),
+        0x6f => return Some(b'/'),
+        0x30..=0x39 | 0x41..=0x5a | 0xba..=0xc0 | 0xdb..=0xdf | 0xe2 => {}
+        _ => return None,
+    }
+    // Physical US rows, independent of the selected Chinese keyboard.
+    let plain = match scan {
+        2..=13 => b"1234567890-="[scan - 2],
+        16..=27 => b"qwertyuiop[]"[scan - 16],
+        30..=40 => b"asdfghjkl;'"[scan - 30],
+        41 => b'\x60',
+        43 => b'\\',
+        44..=53 => b"zxcvbnm,./"[scan - 44],
+        _ => match vk {
+            0x30..=0x39 | 0x41..=0x5a => (vk as u8).to_ascii_lowercase(),
+            0xba..=0xc0 => b";=,-./`"[vk - 0xba],
+            0xdb..=0xde => b"[\\]'"[vk - 0xdb],
+            0xe2 => b'\\',
+            _ => return None,
+        },
+    };
+    if plain.is_ascii_lowercase() {
+        return Some(if shift ^ caps {
+            plain.to_ascii_uppercase()
+        } else {
+            plain
+        });
+    }
+    if !shift {
+        return Some(plain);
+    }
+    let index = b"1234567890-=[]\\;',./`".iter().position(|&k| k == plain)?;
+    Some(b"!@#$%^&*()_+{}|:\"<>?~"[index])
+}
+
+pub unsafe fn key_event(key: usize, lp: isize) -> (u32, usize) {
+    if GetKeyState(VK_CONTROL as i32) < 0 || GetKeyState(VK_MENU as i32) < 0 {
+        return (WM_KEYDOWN, key);
+    }
+    let shift = GetKeyState(VK_SHIFT as i32) < 0;
+    let caps = GetKeyState(VK_CAPITAL as i32) & 1 != 0;
+    match english_key(key, ((lp as usize) >> 16) & 0xff, shift, caps) {
+        Some(c) => (WM_CHAR, c as usize),
+        None => (WM_KEYDOWN, key),
+    }
+}
 pub unsafe fn input(h: HWND, screens: &[HWND], msg: u32, key: usize, lp: isize) -> usize {
     let l = layout(h);
     let (action, damage) = VIEW.with_borrow_mut(|v| edit_damage(v, l, msg, key, lp));
@@ -337,7 +396,7 @@ fn edit_damage(
 ) -> (usize, Option<(usize, usize, usize)>) {
     let (before, size) = (v.pos, v.typed.len());
     let id = edit(v, l, msg, key, lp);
-    // A printable key produces both WM_KEYDOWN and WM_CHAR. Only the latter edits.
+    // Only translated printable keys and actual edits require a repaint.
     let changed = before != v.pos || size != v.typed.len();
     let last = if size > v.typed.len() {
         size
@@ -414,6 +473,7 @@ pub unsafe fn create(preview: bool) -> Result<Vec<HWND>> {
             }
             return Err(error());
         }
+        english_only(h);
         let (left, y, u, n) = layout(h);
         let top = if len == 0 {
             y + 4 * u
@@ -456,6 +516,7 @@ pub unsafe fn create(preview: bool) -> Result<Vec<HWND>> {
                 }
                 return Err(error());
             }
+            english_only(b);
         }
         screens.push(h);
     }
@@ -606,4 +667,43 @@ fn incremental_frames_match_full_paint() {
             VIEW.set(Default::default());
         }
     }
+}
+
+#[test]
+fn english_layout() {
+    let mut chars = std::collections::BTreeSet::new();
+    for scan in (2..=13).chain(16..=27).chain(30..=41).chain(43..=53) {
+        for shift in [true, false] {
+            let ch = english_key(65, scan, shift, false).unwrap();
+            assert!(chars.insert(ch));
+            let caps = english_key(65, scan, shift, true).unwrap();
+            assert_eq!(
+                caps,
+                if ch.is_ascii_alphabetic() {
+                    ch ^ 32
+                } else {
+                    ch
+                }
+            );
+        }
+    }
+    assert_eq!(chars, (33..=126).collect());
+    assert_eq!(english_key(0x31, 2, true, false), Some(b'!'));
+    assert_eq!(english_key(0x41, 30, false, true), Some(b'A'));
+    assert_eq!(english_key(0x41, 30, true, true), Some(b'a'));
+    assert_eq!(english_key(0x6f, 53, false, false), Some(b'/'));
+    assert_eq!(english_key(0x69, 73, false, false), Some(b'9'));
+    assert_eq!(english_key(13, 28, false, false), Some(13));
+    for key in [8, 16, 17, 20, 27, 32, 35, 36, 37, 39, 46, 0xe5, 0xe7] {
+        assert_eq!(english_key(key, 0, false, false), None);
+    }
+    let fallback: std::collections::BTreeSet<_> = (0..=255)
+        .flat_map(|vk| {
+            [false, true]
+                .into_iter()
+                .filter_map(move |shift| english_key(vk, 0, shift, false))
+        })
+        .filter(|&c| c != 13)
+        .collect();
+    assert_eq!(fallback, chars);
 }

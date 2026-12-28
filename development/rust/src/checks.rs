@@ -40,6 +40,20 @@ pub fn run() -> Result<Value> {
         check!(!e.blocked(t - Duration::seconds(1), 100.)?);
         check!(e.blocked(t, 100.)?);
         check!(e.challenge.len() == 64);
+        // Fresh logons before and after midnight must evaluate the saved plan
+        // immediately, even if the machine was off when the start time passed.
+        let reboot = d.join("login");
+        fs::create_dir_all(&reboot).map_err(|err| err.to_string())?;
+        atomic(&reboot.join("config.json"), &e.cfg)?;
+        let mut login = Engine::load(reboot.clone())?;
+        check!(login.blocked(t + hour * 2, 101.)? && login.challenge.len() == 64);
+        login = Engine::load(reboot.clone())?;
+        check!(login.blocked(t + hour * 3, 102.)?);
+        check!(login.unlock(&login.challenge.clone(), t + hour * 3, 103.)?);
+        login = Engine::load(reboot)?;
+        check!(!login.blocked(t + hour * 4, 104.)? && login.challenge.is_empty());
+        check!(!login.blocked(t + hour * 8, 105.)?);
+        check!(login.blocked(t + hour * 24, 106.)? && login.challenge.len() == 128);
         let mut off = e.cfg.clone();
         off["enabled"] = json!(false);
         check!(e.save(off.clone(), t).is_err());
