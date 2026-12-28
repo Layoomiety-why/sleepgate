@@ -4,7 +4,7 @@
 
 离线 Windows 早睡自律工具。应用说明见 [development/rust/README.md](development/rust/README.md)，许可证见 [LICENSE](LICENSE)。
 
-本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发版本为 **1.1.0**，使用 Rust 和原生 Win32 GUI，安装与发布进度见 docs/STATUS.md。保存计划即可启用，前 7 天成功解锁 0、1、2、3 次时分别输入 1、2、4、8 行混合口令，每行 64 位，满 4 次须等待时段结束。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
+本仓库托管源码、测试、构建脚本及整理后的版本记录。当前开发版本为 **1.1.1**，使用 Rust 和原生 Win32 GUI，安装与发布进度见 docs/STATUS.md。保存计划即可启用，前 7 天成功解锁 0、1、2、3 次时分别输入 1、2、4、8 行混合口令，每行 64 位，满 4 次须等待时段结束。EXE 通过本仓库的 GitHub Releases 下载，应用离线运行。
 
 ## 目录布局
 

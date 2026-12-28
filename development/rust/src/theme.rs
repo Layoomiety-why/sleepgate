@@ -150,17 +150,22 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
     if current(h) == 1 {
         rect(dc, 284, 74, 688, 631, 26, WHITE);
         words(324, 100, 332, 45, "每日作息", 26, true, INK, 0);
-        rect(dc, 324, 166, 608, 220, 28, DARK);
-        // Fade into the lighter sky only beyond the text area.
-        for x in 0..56 {
-            let c = 0x162a52 + ((27 * x / 55) << 16) + ((37 * x / 55) << 8) + 78 * x / 55;
-            rect(dc, 779 + x as i32, 166, 1, 220, 0, c);
+        // Clip the entire landscape to the same rounded card at every DPI.
+        let sky = SaveDC(dc);
+        BeginPath(dc);
+        RoundRect(dc, 324, 166, 933, 387, 28, 28);
+        EndPath(dc);
+        SelectClipPath(dc, RGN_AND);
+        rect(dc, 324, 166, 610, 222, 0, DARK);
+        for x in 0..72 {
+            let c = 0x162a52 + ((27 * x / 71) << 16) + ((37 * x / 71) << 8) + 78 * x / 71;
+            rect(dc, 778 + x as i32, 166, 1, 222, 0, c);
         }
-        rect(dc, 835, 166, 97, 220, 28, 0x314fa0);
-        rect(dc, 835, 166, 20, 220, 0, 0x314fa0);
-        stars(dc, 786, 181, 138, 150);
-        moon(dc, 847, 202, 55, CREAM, 0x314fa0);
-        ridges(dc, 505, 370, 410, 68);
+        rect(dc, 850, 166, 84, 222, 0, 0x314fa0);
+        stars(dc, 783, 179, 143, 155);
+        moon(dc, 849, 202, 55, CREAM, 0x314fa0);
+        ridges(dc, 322, 389, 614, 75);
+        RestoreDC(dc, sky);
         rect(dc, 501, 274, 30, 3, 2, 0xa1b8ef);
         words(324, 456, 270, 44, "修改截止", 21, true, INK, 0);
     } else {
@@ -188,6 +193,8 @@ pub unsafe fn backdrop(h: HWND, dc: HDC) {
         for (id, y, title) in [(41, 323, "锁屏提醒"), (42, 552, "截止提醒")] {
             words(316, y - 20, 200, 40, title, 18, false, INK, 0);
             if text(h, id) == "1" {
+                rect(dc, 669, y - 18, 84, 36, 14, 0xc5d2ea);
+                rect(dc, 670, y - 17, 82, 34, 12, WHITE);
                 words(587, y - 20, 69, 40, "提前", 16, false, INK, DT_RIGHT);
                 words(765, y - 20, 112, 40, "分钟", 16, false, INK, 0);
             }

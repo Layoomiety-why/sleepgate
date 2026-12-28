@@ -64,7 +64,8 @@ pub unsafe fn singleton(dir: &std::path::Path) -> Result<HANDLE> {
 }
 pub unsafe fn save_settings(e: &mut Engine, c: Value, sandbox: bool) -> Result<()> {
     let now = Local::now().naive_local();
-    if sandbox || e.active(now, "cutoff") {
+    e.check_changes(&c,now)?;
+    if sandbox || c["autostart"] == e.cfg["autostart"] {
         return e.save(c, now);
     }
     let mut key = null_mut();

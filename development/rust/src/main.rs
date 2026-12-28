@@ -84,7 +84,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, a: usize, b: isize) -> isize {
             PostMessageW(h, ACTION, 69, 0);
             0
         }
-        WM_CTLCOLOREDIT if (21..=23).contains(&GetDlgCtrlID(b as HWND)) => {
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC if (21..=23).contains(&GetDlgCtrlID(b as HWND)) => {
             SetTextColor(a as _, theme::rgb(theme::INK));
             SetBkColor(a as _, theme::rgb(theme::FIELD));
             SetDCBrushColor(a as _, theme::rgb(theme::FIELD));
@@ -421,7 +421,7 @@ impl App {
                 summary(h, &self.e.cfg);
                 label(h, 6, "");
             }
-            25 | 41 | 42 if !self.e.active(t, "cutoff") => {
+            25 | 41 | 42 => {
                 label(h, id, if text(h, id) == "1" { "0" } else { "1" });
                 if id != 25 {
                     reminder_fields(h);
@@ -433,7 +433,7 @@ impl App {
                 let c = form(h, &self.e.cfg)?;
                 save_settings(&mut self.e, c, self.sandbox)?;
                 summary(h, &self.e.cfg);
-                label(h, 6, "已保存并启用计划。")
+                label(h, 6, "设置已保存。")
             }
             19 if self.screens.is_empty() => self.open(true)?,
             7 if self.popup.is_null() && self.screens.is_empty() => {

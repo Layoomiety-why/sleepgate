@@ -164,6 +164,71 @@ pub fn run() -> Result<Value> {
         off["enabled"] = json!(false);
         e.save(off, t)?;
         check!(e.reminder(t, true).is_none());
+        let prefs = d.join("preferences");
+        fs::create_dir(&prefs).map_err(|x| x.to_string())?;
+        let mut locked = Engine::load(prefs.clone())?;
+        let mut cfg = locked.cfg.clone();
+        cfg["enabled"] = json!(true);
+        locked.save(cfg, t - hour * 13)?;
+        let cutoff = t - hour * 11;
+        let schedule = locked.cfg.clone();
+        for (k, v) in [
+            ("start", json!("22:00")),
+            ("end", json!("06:00")),
+            ("cutoff", json!("13:00")),
+            ("enabled", json!(false)),
+            ("keyboard_guard", json!(false)),
+            ("unknown", json!(42)),
+        ] {
+            let mut change = schedule.clone();
+            change[k] = v;
+            change["autostart"] = json!(false);
+            check!(locked.save(change, cutoff).is_err());
+            check!(Engine::load(prefs.clone())?.cfg == schedule);
+        }
+        for (k, v) in [
+            ("autostart", json!(false)),
+            ("reminder_enabled", json!(false)),
+            ("reminder_minutes", json!(120)),
+            ("cutoff_reminder_enabled", json!(true)),
+            ("cutoff_reminder_minutes", json!(1)),
+            ("reminder_enabled", json!(true)),
+        ] {
+            let mut change = locked.cfg.clone();
+            change[k] = v;
+            locked.save(change.clone(), cutoff)?;
+            locked = Engine::load(prefs.clone())?;
+            check!(locked.cfg == change);
+        }
+        let mut invalid = locked.cfg.clone();
+        invalid["reminder_minutes"] = json!(121);
+        check!(locked.save(invalid, cutoff).is_err());
+        check!(locked.blocked(t, 10.)?);
+        let code = locked.challenge.clone();
+        for _ in 0..5 {
+            check!(!locked.unlock(b"bad", t, 10.)?);
+        }
+        let mut change = locked.cfg.clone();
+        change["autostart"] = json!(true);
+        locked.save(change, t + hour * 2)?;
+        check!(locked.retry(10.) == 30 && locked.challenge == code);
+        locked = Engine::load(prefs.clone())?;
+        check!(locked.retry(11.) == 29 && locked.blocked(t + hour * 2, 11.)?);
+        let code = locked.challenge.clone();
+        check!(locked.unlock(&code, t + hour * 2, 42.)?);
+        let state = fs::read(prefs.join("state.json")).unwrap();
+        let mut change = locked.cfg.clone();
+        change["cutoff_reminder_enabled"] = json!(false);
+        locked.save(change, t + hour * 3)?;
+        locked = Engine::load(prefs.clone())?;
+        check!(!locked.blocked(t + hour * 4, 50.)?);
+        check!(fs::read(prefs.join("state.json")).unwrap() == state);
+        check!(locked.recent(t + hour * 9) == 1);
+        let mut change = locked.cfg.clone();
+        change["enabled"] = json!(false);
+        check!(locked.save(change.clone(), t + hour * 4).is_err());
+        locked.save(change, t + hour * 8)?;
+        check!(!locked.enabled());
         let roll = d.join("rolling");
         fs::create_dir(&roll).map_err(|x| x.to_string())?;
         let mut test = Engine::load(roll.clone())?;

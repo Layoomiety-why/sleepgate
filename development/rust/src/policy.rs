@@ -266,13 +266,31 @@ impl Engine {
         }
         (next - now <= Duration::minutes(minutes)).then_some(next)
     }
-    pub fn save(&mut self, mut c: Value, now: Time) -> Result<()> {
-        if self.active(now, "cutoff") {
+    // Only these five preferences may change while the schedule is protected.
+    pub fn check_changes(&self, c: &Value, now: Time) -> Result<()> {
+        if !self.active(now, "cutoff") {
+            return Ok(());
+        }
+        let mut allowed = self.cfg.clone();
+        for key in [
+            "reminder_enabled",
+            "reminder_minutes",
+            "cutoff_reminder_enabled",
+            "cutoff_reminder_minutes",
+            "autostart",
+        ] {
+            allowed[key] = c[key].clone();
+        }
+        if &allowed != c {
             return Err(format!(
                 "计划已锁定，{} 后可修改或退出",
                 self.next(now, "end").format("%m月%d日 %H:%M")
             ));
         }
+        Ok(())
+    }
+    pub fn save(&mut self, mut c: Value, now: Time) -> Result<()> {
+        self.check_changes(&c, now)?;
         let mut off = self.cfg.clone();
         off["enabled"] = json!(false);
         let disable = c == off;

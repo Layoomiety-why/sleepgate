@@ -161,12 +161,15 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
         },
     );
     label(h, 18, &format!("每天 {}", time("cutoff")));
-    let cut = format!("已锁定至 {}", end.format("%m月%d日 %H:%M"));
+    let cut = format!(
+        "锁屏时间及修改截止时间已锁定至 {}",
+        end.format("%m月%d日 %H:%M")
+    );
     let rule = if locked {
         cut.clone()
     } else {
         format!(
-            "截止后至{} {}，不能修改计划、停用或退出。",
+            "截止后至{} {}，不能调整时间、停用或退出。",
             if e.time("end") < e.time("cutoff") {
                 "次日"
             } else {
@@ -186,14 +189,20 @@ pub unsafe fn home(h: HWND, e: &Engine, t: NaiveDateTime, blocked: bool, locked:
         },
     );
     EnableWindow(GetDlgItem(h, 13), (e.enabled() && !locked) as i32);
-    for i in [21, 22, 23, 24, 25, 29, 41, 42, 44, 45, 46] {
-        EnableWindow(GetDlgItem(h, i), (!locked) as i32);
+    let changed = (IsWindowEnabled(GetDlgItem(h, 21)) != 0) == locked;
+    if changed {
+        for (id, k, _, _) in TIME_FIELDS {
+            if locked {
+                // A time draft from before cutoff must not leak into a preference save.
+                label(h, id, e.cfg[k].as_str().unwrap());
+            }
+            EnableWindow(GetDlgItem(h, id), (!locked) as i32);
+            EnableWindow(GetDlgItem(h, id + 23), (!locked) as i32);
+        }
+        summary(h, &e.cfg);
     }
     if locked {
-        EnableWindow(GetDlgItem(h, 26), 0);
         label(h, 27, &cut);
-    } else if text(h, 27).starts_with("已锁定") {
-        summary(h, &e.cfg)
     }
 }
 fn lead_minutes(input: &str) -> Option<u8> {
@@ -204,8 +213,12 @@ fn lead_minutes(input: &str) -> Option<u8> {
 }
 pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
     let mut c = cfg.clone();
-    for (id, k) in [(21, "start"), (22, "end"), (23, "cutoff")] {
-        c[k] = json!(parse_time(&text(h, id))?)
+    if IsWindowEnabled(GetDlgItem(h, 21)) != 0 {
+        for (id, k, _, _) in TIME_FIELDS {
+            c[k] = json!(parse_time(&text(h, id))?);
+        }
+        c["enabled"] = json!(true);
+        c["keyboard_guard"] = json!(true);
     }
     for (toggle, field, enabled, minutes, name) in [
         (41, 24, "reminder_enabled", "reminder_minutes", "锁屏"),
@@ -228,8 +241,7 @@ pub unsafe fn form(h: HWND, cfg: &Value) -> Result<Value> {
             c[minutes] = json!(value);
         }
     }
-    c["enabled"] = json!(true);
-    c["keyboard_guard"] = json!(true);
+
     c["autostart"] = json!(text(h, 25) == "1");
     policy::validate(&mut c, false)?;
     Ok(c)
@@ -257,16 +269,18 @@ pub unsafe fn summary(h: HWND, cfg: &Value) {
             "结束时间"
         },
     );
-    let b = text(h, 22);
-    let d = text(h, 23);
-    label(
-        h,
-        27,
-        &format!(
-            "截止后至{} {b}，不能修改计划、停用或退出。",
-            if b < d { "次日" } else { "" }
-        ),
-    );
+    if IsWindowEnabled(GetDlgItem(h, 21)) != 0 {
+        let b = text(h, 22);
+        let d = text(h, 23);
+        label(
+            h,
+            27,
+            &format!(
+                "截止后至{} {b}，不能调整时间、停用或退出。",
+                if b < d { "次日" } else { "" }
+            ),
+        );
+    }
     match form(h, cfg) {
         Ok(c) => {
             label(h, 28, "");
@@ -461,18 +475,26 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     }
     let switch =
         |id, key: &str, x, y| add(id, if e.cfg[key] == true { "1" } else { "0" }, x, y, 48, 26);
-    let minutes = |id, key: &str, y| {
+    let minutes = |id, key: &str, center| {
+        let face = font(px(19), "Segoe UI", 500);
+        let dc = GetDC(h);
+        let old = SelectObject(dc, face);
+        let mut metric: TEXTMETRICW = zeroed();
+        GetTextMetricsW(dc, &mut metric);
+        SelectObject(dc, old);
+        ReleaseDC(h, dc);
+        let height = metric.tmHeight.max(px(19));
         let edit = control(
             h,
             id,
             "EDIT",
             &e.cfg[key].to_string(),
-            WS_TABSTOP | WS_BORDER | ES_CENTER as u32,
-            px(669),
-            px(y),
-            px(84),
-            px(36),
-            font(px(19), "Microsoft YaHei UI", 500),
+            WS_TABSTOP | ES_CENTER as u32,
+            px(675),
+            px(center) - height / 2,
+            px(72),
+            height,
+            face,
         );
         if edit.is_null() {
             return Err(error());
@@ -481,11 +503,11 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
         Ok(())
     };
     switch(41, "reminder_enabled", 892, 310)?;
-    minutes(24, "reminder_minutes", 305)?;
+    minutes(24, "reminder_minutes", 323)?;
     add(47, "", 611, 343, 200, 31)?;
     add(27, "", 316, 484, 624, 38)?;
     switch(42, "cutoff_reminder_enabled", 892, 539)?;
-    minutes(29, "cutoff_reminder_minutes", 534)?;
+    minutes(29, "cutoff_reminder_minutes", 552)?;
     add(48, "", 611, 572, 200, 31)?;
     switch(25, "autostart", 290, 647)?;
     add(28, "", 501, 641, 318, 38)?;
