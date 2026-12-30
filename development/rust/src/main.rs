@@ -728,6 +728,32 @@ impl App {
         Ok(())
     }
 }
+const FORMAL_DATA: &str = r"F:\ProgramData\SleepGate";
+
+fn data_root(exe: &std::path::Path) -> Result<PathBuf> {
+    if exe.parent().is_some_and(|dir| {
+        dir.as_os_str()
+            .eq_ignore_ascii_case(r"F:\Program Files\SleepGate")
+    }) {
+        return Ok(PathBuf::from(FORMAL_DATA));
+    }
+    Ok(PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("未找到本地数据目录")?).join("SleepGate"))
+}
+
+#[test]
+fn installed_data_root() {
+    for exe in [
+        r"F:\Program Files\SleepGate\SleepGate.exe",
+        r"f:\program files\sleepgate\SleepGate.exe",
+    ] {
+        assert_eq!(data_root(exe.as_ref()).unwrap(), PathBuf::from(FORMAL_DATA));
+    }
+    assert_eq!(
+        data_root(r"D:\Portable\SleepGate.exe".as_ref()).unwrap(),
+        PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join("SleepGate")
+    );
+}
+
 unsafe fn start() -> Result<()> {
     let args: Vec<_> = env::args_os().collect();
     let arg = |s: &str| args.iter().position(|x| x == s);
@@ -735,19 +761,18 @@ unsafe fn start() -> Result<()> {
     if let Some(i) = arg("--diagnose") {
         return policy::atomic(&path(i)?, &checks::run()?);
     }
+    let default = data_root(&env::current_exe().map_err(|e| e.to_string())?)?;
     let sandbox = arg("--data-dir").is_some();
     let dir = if let Some(i) = arg("--data-dir") {
         std::path::absolute(path(i)?).map_err(|e| e.to_string())?
     } else {
-        PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("未找到本地数据目录")?).join("SleepGate")
+        default.clone()
     };
-    // Keep the legacy event name, including the default NTFS junction.
-    let default =
-        PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("未找到本地数据目录")?).join("SleepGate");
-    let alias = sandbox
-        && dir
-            .canonicalize()
-            .is_ok_and(|p| default.canonicalize().is_ok_and(|q| p == q));
+    let alias = sandbox && dir.canonicalize().is_ok_and(|p| {
+        [&default, &PathBuf::from(FORMAL_DATA)]
+            .iter()
+            .any(|root| root.canonicalize().is_ok_and(|q| p == q))
+    });
     if alias {
         return Err("测试目录不能指向正式数据目录".into());
     }

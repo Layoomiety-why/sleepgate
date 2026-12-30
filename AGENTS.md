@@ -29,7 +29,7 @@
 | 开发源码 | 本项目的 `development\rust\` |
 | 正式安装目录 | `F:\Program Files\SleepGate` |
 | 桌面快捷方式 | `%USERPROFILE%\Desktop\SleepGate.exe - 快捷方式.lnk` |
-| 本机正式运行数据 | F:\ProgramData\SleepGate（%LOCALAPPDATA%\SleepGate 为指向此处的 NTFS 目录联接） |
+| 本机正式运行数据 | F:\ProgramData\SleepGate（正式安装直接读写，不依赖目录联接） |
 | 项目状态与待办 | `PROJECT_STATUS.md` |
 | 初始化核验回执 | `verification\initialization.json` |
 | 原版验证记录 | `verification\baseline-0.2.0\` |

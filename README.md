@@ -60,7 +60,7 @@
 
 **会关闭应用或替我关机吗？** 不会。SleepGate 只在当前 Windows 会话里遮挡桌面。它用于个人自律，不能替代 Windows 账户锁定或安全访问控制。
 
-**数据存在哪里？** 计划和状态默认保存在 `%LOCALAPPDATA%\SleepGate` 下的 `config.json` 和 `state.json`。临时口令只保留在内存中。程序离线运行，不需要账号。
+**数据存在哪里？** 程序位于 `F:\Program Files\SleepGate` 时直接使用 `F:\ProgramData\SleepGate`。其他位置的计划和状态保存在 `%LOCALAPPDATA%\SleepGate` 下的 `config.json` 和 `state.json`。临时口令只保留在内存中。程序离线运行，不需要账号。
 
 **怎么更新？** 在允许修改时，从托盘选择「退出并停用定时限制」，安装版运行新版 MSI，免安装版将新版 ZIP 解压到原程序目录。重新启动后检查时间，并重新启用计划。保留原来的数据目录。
 
