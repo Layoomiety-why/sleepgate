@@ -8,7 +8,7 @@
 
 **Windows 10 / 11 x64** · 离线运行 · 无需注册 · MIT 许可
 
-[**下载 Windows 安装包 · v1.2.1**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.1/SleepGate-v1.2.1-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.1/SleepGate-v1.2.1-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.1/SleepGate-v1.2.1-windows.zip.sha256)
+[**下载 Windows 安装包 · v1.2.2**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.2/SleepGate-v1.2.2-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.2/SleepGate-v1.2.2-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.2/SleepGate-v1.2.2-windows.zip.sha256)
 
 </div>
 
@@ -67,21 +67,21 @@
 **怎么卸载？** 在允许修改时关闭「登录时自动启动」，从托盘退出并停用计划，安装版从 Windows 设置的应用列表卸载 SleepGate，免安装版删除解压的程序文件夹。若要保留计划和历史，保留数据目录即可。
 
 <details>
-<summary>可选步骤 · 校验 v1.2.1 下载文件</summary>
+<summary>可选步骤 · 校验 v1.2.2 下载文件</summary>
 
 在下载目录打开 PowerShell，运行与你下载的文件对应的命令。
 
 ```powershell
-Get-FileHash .\SleepGate-v1.2.1-windows-x64.msi -Algorithm SHA256
-Get-FileHash .\SleepGate-v1.2.1-windows.zip -Algorithm SHA256
+Get-FileHash .\SleepGate-v1.2.2-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\SleepGate-v1.2.2-windows.zip -Algorithm SHA256
 ```
 
-安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.1/SleepGate-v1.2.1-windows-x64.msi.sha256)，SHA-256 为 `3ddee4f4003711c38596ad8a8261e1082c088403d8c0f7b32140b2fd8b6e9e7b`。
+安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.2.2/SleepGate-v1.2.2-windows-x64.msi.sha256)，SHA-256 为 `9be47b491419f4f2673f3ad42d918bc1f29ddc66b7251b09fc02edf822222bf6`。
 
 免安装 ZIP 的 SHA-256 为
 
 ```text
-9231b3a1dbc60d4c04296a4f4157e4fb4c29db71154c6e8a1c3d6fd2ee906cca
+9c3ded128284acd73b1bd7ee2f809fc3b947fb4a05973c33751bec01e8fc29b0
 ```
 
 </details>
