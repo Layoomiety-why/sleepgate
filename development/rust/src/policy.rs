@@ -26,6 +26,9 @@ pub fn clock(m: i64) -> String {
     let m = m.rem_euclid(1440);
     format!("{:02}:{:02}", m / 60, m % 60)
 }
+pub fn ordered(start: i64, end: i64, cutoff: i64) -> bool {
+    (1..(end - cutoff).rem_euclid(1440)).contains(&(start - cutoff).rem_euclid(1440))
+}
 pub fn validate(c: &mut Value, legacy: bool) -> Result<()> {
     for k in [
         "enabled",
@@ -56,7 +59,7 @@ pub fn validate(c: &mut Value, legacy: bool) -> Result<()> {
     if gap == 0 {
         return Err("开始和结束时间不能相同".into());
     }
-    if !(1..gap).contains(&(d - b).rem_euclid(1440)) {
+    if !ordered(a, b, d) {
         if legacy && (missing || a == d) {
             c["cutoff"] = json!(clock(if gap > 1 { a - 1 } else { a }))
         } else {
@@ -238,7 +241,12 @@ impl Engine {
         let next = self.next(now, k);
         self.enabled()
             && self.next(now, "end") < next
-            && (next - Duration::days(1)).date() >= self.first_day()
+            && self.effective(next - Duration::days(1), k)
+    }
+    // effective_day anchors the cutoff. A smaller start belongs to the following day.
+    fn effective(&self, target: Time, k: &str) -> bool {
+        let after_midnight = k == "start" && self.time("start") < self.time("cutoff");
+        target.date() >= self.first_day() && (!after_midnight || target.date() > self.first_day())
     }
     fn first_day(&self) -> NaiveDate {
         self.cfg["effective_day"]
@@ -258,6 +266,12 @@ impl Engine {
     pub fn locked(&self, now: Time) -> bool {
         self.active(now, "cutoff") && !self.released(now)
     }
+    pub fn allow_update(&self, now: Time) -> Result<()> {
+        if self.locked(now) || self.active(now, "start") && !self.released(now) {
+            return Err("计划已锁定，暂不能安装".into());
+        }
+        Ok(())
+    }
     pub fn edit_day(&self, now: Time) -> NaiveDate {
         // Keep the next cycle even if the user disables and re-enables after release.
         let mut day = now.date().max(self.first_day());
@@ -267,7 +281,7 @@ impl Engine {
         {
             if let (Ok(a), Ok(b)) = (start.parse::<Time>(), end.parse::<Time>()) {
                 if a <= now && now < b {
-                    day = day.max(a.date() + Duration::days(1));
+                    day = day.max(b.date());
                 }
             }
         }
@@ -280,25 +294,21 @@ impl Engine {
         let at = |k: &str| minutes(c[k].as_str().unwrap_or(""));
         let (a, b, d) = (at("start")?, at("end")?, at("cutoff")?);
         let day = self.edit_day(now).and_hms_opt(0, 0, 0).unwrap();
-        if day + Duration::minutes(a) <= now {
-            return Err("开始时间须晚于当前时间".into());
-        }
         if day + Duration::minutes(d) <= now {
             return Err("修改截止须晚于当前时间".into());
         }
-        if b >= a {
-            return Err("次日结束时间须早于开始时间".into());
-        }
-        if d <= b {
-            return Err("修改截止须晚于锁屏结束时间".into());
-        }
-        if d >= a {
-            return Err("修改截止须早于锁屏开始时间".into());
+        if !ordered(a, b, d) {
+            return Err("截止后须依次锁屏、结束，间隔小于24小时".into());
         }
         Ok(())
     }
     pub fn recent(&self, now: Time) -> usize {
-        let mut date = self.next(now, "start").date();
+        let next = self.next(now, "start");
+        let mut date = next.date();
+        if !self.effective(next, "start") {
+            date = self.first_day()
+                + Duration::days((self.time("start") < self.time("cutoff")) as i64);
+        }
         if self.active(now, "start") {
             date -= Duration::days(1);
         }
@@ -322,9 +332,10 @@ impl Engine {
         if minutes == 0 {
             // next() advances at the exact boundary. Allow a late timer tick in this minute.
             let current = next - Duration::days(1);
-            return (now - current < Duration::minutes(1)).then_some(current);
+            return (self.effective(current, key) && now - current < Duration::minutes(1))
+                .then_some(current);
         }
-        (next - now <= Duration::minutes(minutes)).then_some(next)
+        (self.effective(next, key) && next - now <= Duration::minutes(minutes)).then_some(next)
     }
     // Only these five preferences may change while the schedule is protected.
     pub fn check_changes(&self, c: &Value, now: Time) -> Result<()> {

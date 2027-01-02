@@ -37,3 +37,7 @@ backups/
 /development/rust/target/
 /development/test-data/
 /development/verification/
+
+/AGENTS.md
+/REQUIREMENTS.md
+/docs/STATUS.md

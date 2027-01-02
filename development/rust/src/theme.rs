@@ -221,7 +221,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
     let mut align = DT_CENTER;
     let outer = match id {
         10..=12 | 80 | 81 => DARK,
-        1 | 2 | 6 | 25 | 26 | 28 => BG,
+        1 | 2 | 6 | 25 | 26 | 28 | 49 => BG,
         7 => DARK,
         44..=46 => FIELD,
         _ => WHITE,
@@ -368,7 +368,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
             bg = DARK;
             fg = PALE;
         }
-        19 => fg = BLUE,
+        19 | 49 => fg = BLUE,
         80 => {
             bg = PALE;
             bold = true;

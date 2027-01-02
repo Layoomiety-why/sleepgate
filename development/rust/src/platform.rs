@@ -41,7 +41,7 @@ pub unsafe fn window_app_id(h: HWND, id: Option<&str>) {
     (methods.release)(store);
 }
 
-pub unsafe fn singleton(dir: &std::path::Path) -> Result<HANDLE> {
+pub unsafe fn singleton(dir: &std::path::Path) -> Result<(HANDLE, HANDLE)> {
     let hash = format!("{:x}", Sha256::digest(dir.to_string_lossy().as_bytes()));
     let name = format!("Local\\SleepGate-{}", &hash[..20]);
     let mutex = CreateMutexW(null(), 0, w(&name).as_ptr());
@@ -59,8 +59,7 @@ pub unsafe fn singleton(dir: &std::path::Path) -> Result<HANDLE> {
         }
         std::process::exit(0)
     }
-    // Both kernel handles live for the entire process.
-    Ok(event)
+    Ok((mutex, event))
 }
 pub unsafe fn save_settings(e: &mut Engine, c: Value, sandbox: bool) -> Result<()> {
     let now = Local::now().naive_local();

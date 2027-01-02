@@ -214,6 +214,12 @@ def package(version, exe_path=None):
                  + f'Source tag: v{version}\n\nSource commit: {entry["git_commit"]}\n\n'
                  + 'This package contains the original executable, documentation and licenses. '
                    'It contains no user profile or password data.\n')
+        if version == '1.3.0':
+            notes = ("# SleepGate 1.3.0\n\n"
+                     "- 支持凌晨开始锁屏，例如 22:00 截止、次日 00:30 锁屏、08:00 结束。\n"
+                     "- 设置新增「关于与更新」，可查看项目说明和更新日志，手动检查、下载并验证正式版。\n"
+                     "- 更新前备份旧程序，启动失败自动恢复。计划锁定时不能安装。\n\n"
+                     "首次升级请使用 MSI 或 ZIP，保留原安装位置。独立 EXE 和 .sig 用于应用内更新。\n")
         (staging / 'release-notes.md').write_text(notes, encoding='utf-8')
         write_json(staging / 'release-manifest.json', entry)
         sums = '\n'.join(f'{sha(p)}  {p.relative_to(staging).as_posix()}'
@@ -419,6 +425,10 @@ def publish(version, repo=None, verify_download=False, add_installer=False):
         raise RuntimeError('Archive sidecar hash mismatch')
     diagnostic = diagnose_package(archive, entry)
     assets = (archive, sidecar)
+    if version_key(version) >= (1, 3, 0):
+        from sign_update import signed_assets
+        with zipfile.ZipFile(archive) as zf:
+            assets += signed_assets(folder, tag, zf.read('SleepGate.exe'))
     expected_sizes = {asset.name: asset.stat().st_size for asset in assets}
     extras = installer_assets(version)
     if add_installer and not extras:
@@ -458,6 +468,11 @@ def publish(version, repo=None, verify_download=False, add_installer=False):
         gh('release', 'upload', tag, *paths, '--repo', repo, env=env)
     uploaded = json.loads(gh(*view_args, env=env))
     check_release_assets(uploaded['assets'], expected_sizes, complete=True)
+    if version_key(version) >= (1, 3, 0):
+        digests = {a['name']: a.get('digest') for a in uploaded['assets']}
+        for path in assets:
+            if digests[path.name] != 'sha256:' + sha(path):
+                raise RuntimeError('Published file checksum mismatch')
     if verify_download:
         with tempfile.TemporaryDirectory(prefix='sleepgate-download-') as td:
             downloaded = Path(td)

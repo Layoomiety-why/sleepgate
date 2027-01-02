@@ -6,6 +6,8 @@ mod platform;
 mod policy;
 mod theme;
 mod ui;
+mod update;
+mod update_key;
 use chrono::{Local, NaiveDateTime};
 use overlay::VIEW;
 use platform::*;
@@ -176,6 +178,8 @@ struct App {
     preview: bool,
     hook: HHOOK,
     event: HANDLE,
+    updates: update::Settings,
+    replacement: Option<update::Replacement>,
 }
 impl App {
     unsafe fn show(&self) {
@@ -232,7 +236,49 @@ impl App {
         }
         Ok(())
     }
+    unsafe fn update_guard(&self) -> Result<()> {
+        if self.sandbox {
+            return Err("测试模式不安装更新".into());
+        }
+        self.e.allow_update(Local::now().naive_local())?;
+        if !self.screens.is_empty() || dirty(self.h, &self.e.cfg) {
+            return Err("请先关闭预览或处理计划草稿".into());
+        }
+        Ok(())
+    }
+    unsafe fn poll_update(&mut self) {
+        if self.popup.is_null() || GetWindowLongPtrW(self.popup, GWLP_USERDATA) != 7 {
+            return;
+        }
+        if self.updates.installing
+            && self.e.locked(Local::now().naive_local())
+        {
+            self.updates = Default::default();
+            self.updates.state = update::State::Error("已到截止时间，取消更新".into());
+        }
+        if let Some(data) = self.updates.poll() {
+            let install = || -> Result<update::Replacement> {
+                self.update_guard()?;
+                let exe = env::current_exe().map_err(|e| e.to_string())?;
+                let pending = update::replace(&exe, &data).map_err(|e| e.to_string())?;
+                if let Err(reason) = self.update_guard() {
+                    pending.restore().map_err(|e| e.to_string())?;
+                    return Err(reason);
+                }
+                Ok(pending)
+            };
+            match install() {
+                Ok(pending) => {
+                    self.replacement = Some(pending);
+                    return;
+                }
+                Err(reason) => self.updates.state = update::State::Error(reason),
+            }
+        }
+        label(self.popup, 77, &self.updates.status());
+    }
     unsafe fn dismiss(&mut self) {
+        self.updates = Default::default();
         if !self.popup.is_null() {
             EnableWindow(self.h, 1);
             DestroyWindow(self.popup);
@@ -341,7 +387,22 @@ impl App {
             let field = GetWindowLongPtrW(owner, GWLP_USERDATA) as i32;
             if field == 7 {
                 match id {
-                    71..=73 => about::page(owner, id),
+                    71..=73 | 75 => about::page(owner, id),
+                    77 => {
+                        let guard = if matches!(self.updates.state, update::State::Available(_)) {
+                            self.update_guard()
+                        } else { Ok(()) };
+                        if let Err(reason) = guard {
+                            self.updates.state = update::State::Error(reason);
+                        } else {
+                            self.updates.start();
+                        }
+                        label(owner, 77, &self.updates.status());
+                    }
+                    78 | 79 => {
+                        let url = format!("{}{}", update::REPO, if id == 79 { "/releases" } else { "" });
+                        ShellExecuteW(owner, w("open").as_ptr(), w(&url).as_ptr(), null(), null(), SW_SHOWNORMAL);
+                    }
                     100 | 2 | 76 => self.dismiss(),
                     _ => {}
                 }
@@ -492,7 +553,7 @@ impl App {
                 SetTimer(h, 2, 2000, None);
             }
             19 if self.screens.is_empty() => self.open(true)?,
-            7 if self.popup.is_null() && self.screens.is_empty() => {
+            7 | 49 if self.popup.is_null() && self.screens.is_empty() => {
                 self.popup = about::open(h)?;
             }
             80 | 81 if self.screens.contains(&owner) => {
@@ -578,6 +639,7 @@ impl App {
                 }
             }
         }
+        update::ready();
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             let parent = GetAncestor(m.hwnd, GA_ROOT);
@@ -593,6 +655,10 @@ impl App {
                 }
                 if !self.tray && !self.sandbox {
                     self.tray = tray(self.h, NIM_ADD)
+                }
+                self.poll_update();
+                if self.replacement.is_some() {
+                    break;
                 }
                 self.tick()
             } else if m.message == restart && m.hwnd == self.h && !self.sandbox {
@@ -781,7 +847,7 @@ unsafe fn start() -> Result<()> {
     // Keep the per-overlay fallback for systems where this call fails.
     windows_sys::Win32::UI::Input::Ime::ImmDisableIME(GetCurrentThreadId());
     SetCurrentProcessExplicitAppUserModelID(w(APP_ID).as_ptr());
-    let event = singleton(&dir)?;
+    let (mutex, event) = singleton(&dir)?;
     let e = Engine::load(dir)?;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     for (name, callback) in [
@@ -813,7 +879,9 @@ unsafe fn start() -> Result<()> {
     for kind in [ICON_BIG, ICON_SMALL] {
         SendMessageW(h, WM_SETICON, kind as _, icon() as _);
     }
-    let result = App {
+    let mut app = App {
+        updates: Default::default(),
+        replacement: None,
         h,
         popup: null_mut(),
         e,
@@ -824,8 +892,15 @@ unsafe fn start() -> Result<()> {
         preview: false,
         hook: null_mut(),
         event,
+    };
+    let result = app.run(arg("--background").is_some(), arg("--preview").is_some());
+    if let Some(pending) = app.replacement.take() {
+        app.dismiss();
+        DestroyWindow(h);
+        CloseHandle(event);
+        CloseHandle(mutex);
+        pending.restart().map_err(|e| e.to_string())?;
     }
-    .run(arg("--background").is_some(), arg("--preview").is_some());
     if com >= 0 {
         CoUninitialize();
     }

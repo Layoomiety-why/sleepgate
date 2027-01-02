@@ -1,7 +1,7 @@
 use super::*;
 pub fn version_label() -> String {
     let v = env!("CARGO_PKG_VERSION");
-    format!("v{}", v.strip_suffix(".0").unwrap_or(v))
+    format!("v{v}")
 }
 pub fn parse_time(s: &str) -> Result<String> {
     let ascii = s.as_bytes();
@@ -258,7 +258,9 @@ pub unsafe fn form(h: HWND, e: &Engine, now: NaiveDateTime) -> Result<Value> {
 pub unsafe fn summary(h: HWND, e: &Engine) {
     let now = Local::now().naive_local();
     let locked = e.locked(now);
-    label(h, 43, "结束时间（次日）");
+    let next_day = parse_time(&text(h, 21)).ok().zip(parse_time(&text(h, 22)).ok())
+        .is_some_and(|(start, end)| end < start);
+    label(h, 43, if next_day { "结束时间（次日）" } else { "结束时间" });
     label(
         h,
         26,
@@ -304,48 +306,31 @@ pub unsafe fn summary(h: HWND, e: &Engine) {
         );
     }
 }
-pub fn picker_range(
-    e: &Engine,
-    now: NaiveDateTime,
-    id: i32,
-    start: i64,
-    end: i64,
-    cut: i64,
-) -> (i64, i64) {
-    let future = (now - e.edit_day(now).and_hms_opt(0, 0, 0).unwrap())
-        .num_seconds()
-        .div_euclid(60)
-        + 1;
-    match id {
-        21 => (future.max(cut + 1).max(end + 1), 1439),
-        22 => (0, cut.min(start) - 1),
-        _ => (future.max(end + 1), start - 1),
-    }
-}
 pub unsafe fn picker_limits(h: HWND, p: HWND, e: &Engine) {
     let get = |id, k| {
         parse_time(&text(h, id))
             .and_then(|s| policy::minutes(&s))
             .unwrap_or_else(|_| e.time(k))
     };
-    let (lo, hi) = picker_range(
-        e,
-        Local::now().naive_local(),
-        GetWindowLongPtrW(p, GWLP_USERDATA) as i32,
-        get(21, "start"),
-        get(22, "end"),
-        get(23, "cutoff"),
-    );
+    let now = Local::now().naive_local();
+    let day = e.edit_day(now).and_hms_opt(0,0,0).unwrap();
+    let id = GetWindowLongPtrW(p, GWLP_USERDATA) as i32;
+    let (start, end, cut) = (get(21, "start"), get(22, "end"), get(23, "cutoff"));
+    let valid = |m| match id {
+        21 => policy::ordered(m, end, cut),
+        22 => policy::ordered(start, m, cut),
+        _ => day + chrono::Duration::minutes(m) > now && policy::ordered(start, end, m),
+    };
     let hour = text(p, 65).parse::<i64>().unwrap_or(0) * 60;
     let value = hour + text(p, 66).parse::<i64>().unwrap_or(0);
     for i in (110..=145).chain([69]) {
         let enabled = match i {
-            69 => (lo..=hi).contains(&value),
+            69 => valid(value),
             110..=133 => {
                 let a = (i - 110) as i64 * 60;
-                a <= hi && a + 59 >= lo && lo <= hi
+                (a..a+60).any(valid)
             }
-            _ => (lo..=hi).contains(&(hour + (i - 134) as i64 * 5)),
+            _ => valid(hour + (i - 134) as i64 * 5),
         };
         let b = GetDlgItem(p, i);
         if (IsWindowEnabled(b) != 0) != enabled {
@@ -495,6 +480,7 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     add(16, "", 324, 505, 608, 40)?;
     add(17, "", 324, 398, 608, 37)?;
     add(18, "", 661, 457, 271, 42)?;
+    add(49, &format!("关于与更新  v{}", env!("CARGO_PKG_VERSION")), 454, 83, 186, 40)?;
     add(43, "", 640, 191, 290, 35)?;
     for (id, k, x, y) in TIME_FIELDS {
         let edit = control(

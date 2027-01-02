@@ -139,7 +139,7 @@ pub fn run() -> Result<Value> {
         schedule["cutoff_reminder_enabled"] = json!(true);
         schedule["cutoff_reminder_minutes"] = json!(1);
         schedule["enabled"] = json!(true);
-        // Legacy same-day plans remain readable, but cannot be newly scheduled.
+        // A cutoff that has already passed today cannot be saved.
         check!(e.save(schedule.clone(), t - hour).is_err());
         atomic(&d.join("config.json"), &schedule)?;
         e = Engine::load(d.clone())?;
@@ -261,7 +261,7 @@ pub fn run() -> Result<Value> {
             ("cutoff", "08:00"),
             ("cutoff", "23:00"),
             ("end", "23:00"),
-            ("end", "23:30"),
+            ("end", "12:00"),
         ] {
             let mut bad = cfg.clone();
             bad[k] = json!(v);
@@ -287,6 +287,48 @@ pub fn run() -> Result<Value> {
         check!(!plan.blocked(t + hour * 3, 53.)? && !plan.locked(t + hour * 3));
         check!(plan.locked(cutoff + day));
         check!(plan.blocked(t + day + Duration::minutes(30), 54.)? && plan.challenge.len() == 128);
+        let mut exact = Engine::load(d.join("exact"))?;
+        let mut zero = exact.cfg.clone();
+        zero["enabled"] = json!(true);
+        zero["start"] = json!("00:00");
+        zero["cutoff"] = json!("22:00");
+        exact.save(zero, morning)?;
+        check!(!exact.blocked(t + hour - Duration::seconds(1), 0.)?);
+        check!(exact.blocked(t + hour, 1.)? && exact.allow_update(t + hour).is_err());
+        check!(!exact.blocked(t + hour * 8, 2.)? && exact.allow_update(t + hour * 8).is_ok());
+        let early = d.join("early");
+        let mut dawn = Engine::load(early.clone())?;
+        let mut cfg = dawn.cfg.clone();
+        cfg["enabled"] = json!(true);
+        cfg["cutoff"] = json!("22:00");
+        cfg["start"] = json!("00:30");
+        cfg["end"] = json!("08:00");
+        cfg["reminder_minutes"] = json!(60);
+        let midnight = t + hour;
+        let start = midnight + Duration::minutes(30);
+        check!(ordered(0, 480, 1320) && !ordered(480, 480, 1320));
+        check!(dawn.save(cfg.clone(), t - hour).is_err());
+        dawn.save(cfg, midnight - day)?;
+        check!(!dawn.blocked(start - day, 0.)? && !dawn.locked(start - day));
+        check!(dawn.reminder(midnight - day, false).is_none());
+        check!(!dawn.locked(t - hour - Duration::seconds(1)) && dawn.locked(t - hour));
+        check!(dawn.reminder(t + Duration::minutes(30), false) == Some(start));
+        dawn = Engine::load(early.clone())?;
+        check!(dawn.allow_update(t - hour).is_err() && dawn.allow_update(t - hour * 2).is_ok());
+        check!(dawn.locked(midnight) && !dawn.blocked(start - Duration::seconds(1), 1.)?);
+        check!(dawn.blocked(start, 2.)? && dawn.locked(start));
+        check!(!dawn.locked(midnight + hour * 8));
+        check!(dawn.unlock(&dawn.challenge.clone(), start, 3.)?);
+        dawn = Engine::load(early.clone())?;
+        check!(dawn.allow_update(start).is_ok());
+        check!(dawn.released(start) && dawn.edit_day(start) == start.date());
+        let mut cfg = dawn.cfg.clone();
+        cfg["start"] = json!("01:00");
+        dawn.save(cfg, start)?;
+        dawn = Engine::load(early)?;
+        check!(!dawn.blocked(midnight + hour, 4.)? && !dawn.locked(midnight + hour));
+        check!(dawn.locked(t + day - hour) && dawn.blocked(midnight + day + hour, 5.)?);
+        check!(dawn.challenge.len() == 128);
         let roll = d.join("rolling");
         fs::create_dir(&roll).map_err(|x| x.to_string())?;
         let mut test = Engine::load(roll.clone())?;

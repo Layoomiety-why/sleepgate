@@ -1,6 +1,6 @@
 //! Owned About window. The header and rows share a 460 x 570 coordinate system.
 use super::*;
-use theme::{moon, rect, rgb, say, CREAM, BLUE, INK, MUTED, WHITE};
+use theme::{moon, rect, rgb, say, BLUE, CREAM, INK, MUTED, WHITE};
 use windows_sys::Win32::UI::Controls::{
     DRAWITEMSTRUCT, EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_LINESCROLL, ODS_FOCUS,
     ODS_NOFOCUSRECT, ODS_SELECTED,
@@ -63,8 +63,12 @@ pub unsafe fn open(h: HWND) -> Result<HWND> {
     for (id, title, x, y, width, height) in [
         (73, "返回", 12, 6, 42, 42),
         (76, "关闭", 406, 6, 42, 42),
-        (71, "使用说明", 24, 251, 412, 98),
-        (72, "开源许可", 24, 350, 412, 98),
+        (77, "检查更新", 24, 192, 412, 46),
+        (75, "项目说明", 24, 246, 412, 48),
+        (71, "使用说明", 24, 295, 412, 48),
+        (72, "开源许可", 24, 344, 412, 48),
+        (78, "GitHub 项目主页", 24, 393, 412, 48),
+        (79, "更新日志", 24, 442, 412, 48),
         (74, license.as_str(), 23, TOP, 404, LEN),
     ] {
         let (class, style) = if id == 74 {
@@ -94,7 +98,7 @@ pub unsafe fn open(h: HWND) -> Result<HWND> {
     EnableWindow(h, 0);
     page(p, 73);
     ShowWindow(p, SW_SHOW);
-    SetFocus(GetDlgItem(p, 71));
+    SetFocus(GetDlgItem(p, 75));
     Ok(p)
 }
 pub unsafe fn page(p: HWND, id: i32) {
@@ -102,12 +106,17 @@ pub unsafe fn page(p: HWND, id: i32) {
     let title = match id {
         71 => "使用说明",
         72 => "开源许可",
+        75 => "项目说明",
         _ => "关于 SleepGate",
     };
     SetWindowTextW(p, w(title).as_ptr());
     for (i, show) in [
         (71, id == 73),
         (72, id == 73),
+        (75, id == 73),
+        (77, id == 73),
+        (78, id == 73),
+        (79, id == 73),
         (73, id != 73),
         (74, id == 72),
     ] {
@@ -118,7 +127,7 @@ pub unsafe fn page(p: HWND, id: i32) {
         SendMessageW(edit, EM_SETSEL as _, 0, 0);
         SendMessageW(edit, EM_LINESCROLL, 0, -10000);
     }
-    SetFocus(GetDlgItem(p, if id == 73 { 71 } else { 73 }));
+    SetFocus(GetDlgItem(p, if id == 73 { 75 } else { 73 }));
     RedrawWindow(p, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 unsafe fn current_page(h: HWND) -> i32 {
@@ -227,7 +236,7 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
     let nav = id == 73 || id == 76;
     let saved = SaveDC(dc);
     SetMapMode(dc, MM_ANISOTROPIC);
-    let (width, height) = if nav { (42, 42) } else { (412, 98) };
+    let (width, height) = if nav { (42, 42) } else { (412, 48) };
     SetWindowExtEx(dc, width, height, null_mut());
     SetViewportExtEx(dc, d.rcItem.right, d.rcItem.bottom, null_mut());
     let focus = d.itemState & ODS_FOCUS != 0 && d.itemState & ODS_NOFOCUSRECT == 0;
@@ -253,22 +262,38 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
             line(dc, &[(14, 14), (28, 28)], WHITE);
             line(dc, &[(14, 28), (28, 14)], WHITE);
         }
-        _ => {
-            badge(dc, 5, 19, if id == 71 { 5 } else { 4 });
-            words(
+        77 => {
+            rect(
                 dc,
-                86,
-                33,
-                if id == 71 {
-                    "使用说明"
-                } else {
-                    "开源许可"
-                },
-                20,
-                true,
-                INK,
+                0,
+                0,
+                width,
+                height,
+                14,
+                if pressed || focus { NIGHT } else { BLUE },
             );
-            line(dc, &[(389, 42), (396, 49), (389, 56)], BLUE);
+            say(
+                dc,
+                RECT {
+                    left: 6,
+                    top: 0,
+                    right: width - 6,
+                    bottom: height,
+                },
+                &text(GetParent(d.hwndItem), id),
+                16,
+                true,
+                WHITE,
+                DT_CENTER,
+            );
+        }
+        _ => {
+            words(dc, 8, 10, &text(GetParent(d.hwndItem), id), 17, true, INK);
+            if matches!(id, 78 | 79) {
+                words(dc, 350, 11, "查看 ↗", 15, false, BLUE);
+            } else {
+                line(dc, &[(389, 17), (396, 24), (389, 31)], BLUE);
+            }
         }
     }
     RestoreDC(dc, saved);
@@ -328,6 +353,50 @@ unsafe fn paint(h: HWND, target: HDC) {
                 }
             }
         }
+        75 => {
+            header(dc, "项目说明");
+            for (i, (title, a, b)) in [
+                (
+                    "早睡锁 SleepGate",
+                    "按计划遮挡所有显示器，帮助你准时休息。",
+                    "Windows 10 / 11 x64   ·   MIT 开源许可",
+                ),
+                (
+                    "程序架构",
+                    "Rust 与 Win32 原生界面，托盘和定时器共用主循环。",
+                    "计划模块管理截止和放行，遮罩模块负责多屏锁屏。",
+                ),
+                (
+                    "本地数据",
+                    "计划和解锁记录保存在本机，临时口令仅存于内存。",
+                    "默认目录为 %LOCALAPPDATA%\\SleepGate。",
+                ),
+                (
+                    "版本更新",
+                    "主动检查或下载时访问 GitHub，锁屏功能离线可用。",
+                    "安装前验证数字签名并备份，启动失败时恢复旧版。",
+                ),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let y = 139 + i as i32 * 105;
+                words(dc, 26, y, title, 19, true, INK);
+                words(dc, 26, y + 32, a, 15, false, MUTED);
+                let path = if i == 2
+                    && env::current_exe().ok().and_then(|p| data_root(&p).ok())
+                        == Some(PathBuf::from(FORMAL_DATA))
+                {
+                    r"当前目录为 F:\ProgramData\SleepGate。"
+                } else {
+                    b
+                };
+                words(dc, 26, y + 56, path, 15, false, MUTED);
+                if i < 3 {
+                    rule(y + 93);
+                }
+            }
+        }
         72 => {
             header(dc, "开源许可");
             badge(dc, 25, 151, 4);
@@ -362,24 +431,23 @@ unsafe fn paint(h: HWND, target: HDC) {
                 dc,
                 29,
                 153,
-                &format!("早睡锁   {}",version_label()),
+                &format!("早睡锁   v{}", env!("CARGO_PKG_VERSION")),
                 21,
                 true,
                 INK,
             );
-            words(dc, 29, 192, "到了时间，就好好休息。", 16, false, MUTED);
-            for y in [249, 349, 449] {
+            for y in [294, 343, 392, 441, 490] {
                 rule(y);
             }
             say(
                 dc,
                 RECT {
                     left: 0,
-                    top: 455,
+                    top: 491,
                     right: W,
                     bottom: 557,
                 },
-                "完全离线  ·  数据仅保存在本机",
+                "计划离线运行  ·  关闭此窗口可取消下载",
                 15,
                 false,
                 MUTED,
