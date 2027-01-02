@@ -387,7 +387,6 @@ impl App {
             let field = GetWindowLongPtrW(owner, GWLP_USERDATA) as i32;
             if field == 7 {
                 match id {
-                    71..=73 | 75 => about::page(owner, id),
                     77 => {
                         let guard = if matches!(self.updates.state, update::State::Available(_)) {
                             self.update_guard()
@@ -398,10 +397,6 @@ impl App {
                             self.updates.start();
                         }
                         label(owner, 77, &self.updates.status());
-                    }
-                    78 | 79 => {
-                        let url = format!("{}{}", update::REPO, if id == 79 { "/releases" } else { "" });
-                        ShellExecuteW(owner, w("open").as_ptr(), w(&url).as_ptr(), null(), null(), SW_SHOWNORMAL);
                     }
                     100 | 2 | 76 => self.dismiss(),
                     _ => {}
@@ -666,13 +661,6 @@ impl App {
                 Ok(())
             } else if m.message == ACTION {
                 self.action(m.hwnd, m.wParam, m.lParam)
-            } else if !self.popup.is_null()
-                && parent == self.popup
-                && GetWindowLongPtrW(parent, GWLP_USERDATA) == 7
-                && m.message == WM_MOUSEWHEEL
-            {
-                about::wheel(parent, m.wParam);
-                Ok(())
             } else if !self.popup.is_null()
                 && parent == self.popup
                 && GetWindowLongPtrW(parent, GWLP_USERDATA) == 7
