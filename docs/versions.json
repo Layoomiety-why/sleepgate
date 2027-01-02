@@ -862,6 +862,36 @@
       },
       "exe_sha256": "cbf613b67662590a235fa5a5d27be23bde371332276dbf6f87ca2171947a2b0f",
       "historical_import": false
+    },
+    {
+      "version": "1.3.1",
+      "git_commit": "cb5e8cea7e0b615537f5b5baec473f23c87325f1",
+      "source_path": "development/rust",
+      "source_sha256": {
+        "Cargo.lock": "3b469f0dffc76d9d1d40263808d5e9543d7b32faf953fe45562f22c7be5eb971",
+        "Cargo.toml": "8798b676356a5cff81015f465b86a2c93ce6fd6eab7cac1cd62b5009938d34a6",
+        "LICENSE": "286b17cbaa26321e3550fe7777c620f8fe693f9260e41aaf85a100af59e075f1",
+        "README.md": "904536966c8de9c9b634324506b873e839aa892ebf28dfa0d754bf82b1afb95d",
+        "THIRD_PARTY_NOTICES.txt": "f3178e70f937eadf4d799ecf92cb0bb3bc7c50bdcdf9cb537ecb5e4cc9cc01c4",
+        "app.manifest": "9cf8c5ed98c8ace02c4121e5245e7021d3986b35eb772c8ebc3666e6222061d6",
+        "app.rc": "4eb9a82ce39449de2e6a089582c70da963118ff1f9f044db591e78826e0d183e",
+        "build.ps1": "928208d809b4d3237bd8ab37624984edf2c95a21e62273c79a4602fd719fb832",
+        "build.rs": "bc9711ff46e5bfe6bdfba191bda5b63352075c44e006ca181e8d5ea71a9a9fa1",
+        "icon.ico": "75854fab9470ec095404414c1bba7861ae191ed9a086e9e66e69c752fa2ce9d9",
+        "src/about.rs": "69a8f49e002a98de2e2fe4a460af2692b5fb8a463a48867241d31a8033819645",
+        "src/checks.rs": "e67106cb87e5adaa0313b0b345a8bcfd38405adf3b2ef457736893e30b2467e4",
+        "src/download.rs": "893150d58fa736008c4198b7e55c21bc8dfe10f42158fbf622ea81151d317d5c",
+        "src/main.rs": "ee89be3b6ad1347f5a8249921bd3dbf59d6f72208a5d61c1a09af533d0db29a4",
+        "src/overlay.rs": "e04d8027b8c01d23473ecc2c1494f441ec3c0858784f8e498218b485f2d11887",
+        "src/platform.rs": "34a5cc7d81b6ba7950597fe104e5dd155bea383d89854c5f0182dafea5c3fc2a",
+        "src/policy.rs": "880581fb93dd0eaa5db7f1a9f29aac5822d4ee7f4ce28cc4f6423cf0b4aa1ddf",
+        "src/theme.rs": "9dfc5eb453e7546c6eef307a8c65db94b438c5ec55dd0e89abfb27d3924f6d69",
+        "src/ui.rs": "22be68c9237b5f3e9001208579968ab4ae89f546dd1dffc9910249f520fe707b",
+        "src/update.rs": "6b468c124851f4fa2153dbf27805074eddd4822a2f3cf50a4771b4950abfa5cb",
+        "src/update_key.rs": "f510769a22e45d4d0cf6f53f126095a8affe58cdc9f494f189d73c854de2be79"
+      },
+      "exe_sha256": "335f64b1107cbc6b6a254c59a9f92ba1edbd0d3967f7cad9312ccb037fa8b3c5",
+      "historical_import": false
     }
   ]
 }
