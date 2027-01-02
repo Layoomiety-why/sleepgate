@@ -221,7 +221,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
     let mut align = DT_CENTER;
     let outer = match id {
         10..=12 | 80 | 81 => DARK,
-        1 | 2 | 6 | 25 | 26 | 28 | 49 => BG,
+        1 | 2 | 6 | 25 | 26 | 28 => BG,
         7 => DARK,
         44..=46 => FIELD,
         _ => WHITE,
@@ -368,7 +368,7 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
             bg = DARK;
             fg = PALE;
         }
-        19 | 49 => fg = BLUE,
+        19 => fg = BLUE,
         80 => {
             bg = PALE;
             bold = true;
@@ -389,23 +389,24 @@ pub unsafe fn draw(item: &DRAWITEMSTRUCT) {
     }
     rect(dc, 0, 0, a, b, 0, outer);
     rect(dc, 0, 0, a, b, scale(14), bg);
-    say(dc, r, &s, size, bold, fg, align);
     if id == 7 {
-        let d = scale(16);
-        let y = (b - d) / 2;
-        rect(dc, 0, y, d, d, d, fg);
-        let pad = scale(1);
-        rect(dc, pad, y + pad, d - 2 * pad, d - 2 * pad, d, bg);
-        say(
+        // Keep the native button name for accessibility, draw only the Settings glyph.
+        let face = font(scale(21), "Segoe MDL2 Assets", 400);
+        let old = SelectObject(dc, face);
+        SetTextColor(dc, rgb(fg));
+        SetBkMode(dc, TRANSPARENT as i32);
+        let mut bounds = r;
+        DrawTextW(
             dc,
-            RECT { right: d, ..r },
-            "i",
-            scale(12),
-            true,
-            fg,
-            DT_CENTER,
+            w("\u{E713}").as_ptr(),
+            -1,
+            &mut bounds,
+            DT_SINGLELINE | DT_VCENTER | DT_CENTER,
         );
-        say(dc, r, "›", scale(21), false, fg, DT_RIGHT);
+        SelectObject(dc, old);
+        DeleteObject(face);
+    } else {
+        say(dc, r, &s, size, bold, fg, align);
     }
     if item.itemState & ODS_FOCUS != 0 && item.itemState & ODS_NOFOCUSRECT == 0 {
         DrawFocusRect(dc, &r);

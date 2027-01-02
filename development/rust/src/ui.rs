@@ -1,8 +1,4 @@
 use super::*;
-pub fn version_label() -> String {
-    let v = env!("CARGO_PKG_VERSION");
-    format!("v{v}")
-}
 pub fn parse_time(s: &str) -> Result<String> {
     let ascii = s.as_bytes();
     let formatted = if matches!(ascii.len(), 3 | 4) && ascii.iter().all(u8::is_ascii_digit) {
@@ -469,7 +465,7 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     add(1, "首页", 284, 20, 70, 38)?;
     add(2, "设置", 360, 20, 70, 38)?;
     add(6, "", 452, 19, 520, 40)?;
-    add(7, &version_label(), 27, 676, 120, 40)?;
+    add(7, "关于 SleepGate", 17, 676, 40, 40)?;
     add(10, "", 354, 192, 225, 40)?;
     add(11, "", 352, 241, 146, 68)?;
     add(12, "", 540, 241, 238, 68)?;
@@ -480,7 +476,6 @@ pub unsafe fn setup(e: &Engine) -> Result<HWND> {
     add(16, "", 324, 505, 608, 40)?;
     add(17, "", 324, 398, 608, 37)?;
     add(18, "", 661, 457, 271, 42)?;
-    add(49, &format!("关于与更新  v{}", env!("CARGO_PKG_VERSION")), 454, 83, 186, 40)?;
     add(43, "", 640, 191, 290, 35)?;
     for (id, k, x, y) in TIME_FIELDS {
         let edit = control(

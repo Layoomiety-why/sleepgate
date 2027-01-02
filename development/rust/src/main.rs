@@ -553,7 +553,7 @@ impl App {
                 SetTimer(h, 2, 2000, None);
             }
             19 if self.screens.is_empty() => self.open(true)?,
-            7 | 49 if self.popup.is_null() && self.screens.is_empty() => {
+            7 if self.popup.is_null() && self.screens.is_empty() => {
                 self.popup = about::open(h)?;
             }
             80 | 81 if self.screens.contains(&owner) => {
