@@ -387,6 +387,7 @@ impl App {
             let field = GetWindowLongPtrW(owner, GWLP_USERDATA) as i32;
             if field == 7 {
                 match id {
+                    71 | 73 => about::page(owner, id),
                     77 => {
                         let guard = if matches!(self.updates.state, update::State::Available(_)) {
                             self.update_guard()
@@ -397,6 +398,10 @@ impl App {
                             self.updates.start();
                         }
                         label(owner, 77, &self.updates.status());
+                    }
+                    78 | 79 => {
+                        let url = format!("{}{}", update::REPO, if id == 79 { "/releases" } else { "" });
+                        ShellExecuteW(owner, w("open").as_ptr(), w(&url).as_ptr(), null(), null(), SW_SHOWNORMAL);
                     }
                     100 | 2 | 76 => self.dismiss(),
                     _ => {}

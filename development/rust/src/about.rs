@@ -6,6 +6,21 @@ const NIGHT: u32 = 0x162a52;
 const LINE: u32 = 0xdfe5ee;
 const W: i32 = 460;
 const H: i32 = 570;
+const GUIDE: [(&str, &str, &str); 4] = [
+    ("后台运行", "关闭主窗口后，早睡锁仍在托盘运行。", ""),
+    ("锁屏期间", "锁屏只遮挡桌面，下载和计算会继续。", ""),
+    (
+        "临时解锁",
+        "前 7 天每多解锁 1 次，口令行数就翻倍。",
+        "前 7 天解锁满 4 次，本次不能提前解锁。",
+    ),
+    (
+        "修改计划",
+        "截止后须等锁屏结束或成功解锁才能改计划。",
+        "提醒和登录自启动随时可改，自动保存。",
+    ),
+];
+
 pub unsafe fn open(h: HWND) -> Result<HWND> {
     let mut r = zeroed();
     GetWindowRect(h, &mut r);
@@ -34,8 +49,12 @@ pub unsafe fn open(h: HWND) -> Result<HWND> {
         DeleteObject(region);
     }
     for (id, title, x, y, width, height) in [
+        (73, "返回", 12, 6, 42, 42),
         (76, "关闭", 406, 6, 42, 42),
         (77, "检查更新", 24, 192, 412, 46),
+        (71, "使用说明", 24, 264, 412, 62),
+        (78, "GitHub 项目主页", 24, 327, 412, 62),
+        (79, "更新日志", 24, 390, 412, 62),
     ] {
         let item = control(
             p,
@@ -56,9 +75,32 @@ pub unsafe fn open(h: HWND) -> Result<HWND> {
         }
     }
     EnableWindow(h, 0);
+    page(p, 73);
     ShowWindow(p, SW_SHOW);
-    SetFocus(GetDlgItem(p, 76));
+    SetFocus(GetDlgItem(p, 71));
     Ok(p)
+}
+pub unsafe fn page(p: HWND, id: i32) {
+    SetWindowLongPtrW(GetDlgItem(p, 76), GWLP_USERDATA, id as _);
+    let title = match id {
+        71 => "使用说明",
+        _ => "关于 SleepGate",
+    };
+    SetWindowTextW(p, w(title).as_ptr());
+    for (i, show) in [
+        (71, id == 73),
+        (77, id == 73),
+        (78, id == 73),
+        (79, id == 73),
+        (73, id != 73),
+    ] {
+        ShowWindow(GetDlgItem(p, i), if show { SW_SHOW } else { SW_HIDE });
+    }
+    SetFocus(GetDlgItem(p, if id == 73 { 71 } else { 73 }));
+    RedrawWindow(p, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+unsafe fn current_page(h: HWND) -> i32 {
+    GetWindowLongPtrW(GetDlgItem(h, 76), GWLP_USERDATA) as i32
 }
 unsafe fn line(dc: HDC, points: &[(i32, i32)], color: u32) {
     let pen = CreatePen(PS_SOLID, 2, rgb(color));
@@ -69,6 +111,45 @@ unsafe fn line(dc: HDC, points: &[(i32, i32)], color: u32) {
     }
     SelectObject(dc, old);
     DeleteObject(pen);
+}
+unsafe fn badge(dc: HDC, x: i32, y: i32, kind: i32) {
+    let saved = SaveDC(dc);
+    SetWindowOrgEx(dc, -x, -y, null_mut());
+    let bg = 0xe9efff;
+    rect(dc, 0, 0, 60, 60, 60, bg);
+    let outline = |x, y, w, h, r| {
+        rect(dc, x, y, w, h, r, NIGHT);
+        rect(dc, x + 2, y + 2, w - 4, h - 4, r - 2, bg);
+    };
+    match kind {
+        0 => {
+            outline(13, 15, 34, 24, 6);
+            moon(dc, 24, 21, 11, NIGHT, bg);
+            line(dc, &[(30, 39), (30, 45)], NIGHT);
+            line(dc, &[(21, 45), (39, 45)], NIGHT);
+        }
+        1 | 2 => {
+            outline(21, 12, 18, 24, 17);
+            if kind == 2 {
+                rect(dc, 35, 21, 7, 9, 0, bg);
+            }
+            outline(16, 26, 28, 21, 6);
+            rect(dc, 27, 32, 6, 6, 6, NIGHT);
+            rect(dc, 29, 36, 2, 5, 0, NIGHT);
+        }
+        3 => {
+            outline(12, 15, 32, 29, 6);
+            line(dc, &[(13, 24), (43, 24)], NIGHT);
+            for a in [20, 36] {
+                line(dc, &[(a, 11), (a, 20)], NIGHT);
+            }
+            rect(dc, 27, 27, 25, 25, 25, bg);
+            outline(29, 29, 21, 21, 21);
+            line(dc, &[(39, 33), (39, 40), (44, 42)], NIGHT);
+        }
+        _ => {}
+    }
+    RestoreDC(dc, saved);
 }
 unsafe fn words(dc: HDC, x: i32, y: i32, s: &str, size: i32, bold: bool, color: u32) {
     say(
@@ -105,10 +186,16 @@ unsafe fn header(dc: HDC, title: &str) {
 unsafe fn button(d: &DRAWITEMSTRUCT) {
     let dc = d.hDC;
     let id = d.CtlID as i32;
-    let nav = id == 76;
+    let nav = id == 73 || id == 76;
     let saved = SaveDC(dc);
     SetMapMode(dc, MM_ANISOTROPIC);
-    let (width, height) = if nav { (42, 42) } else { (412, 48) };
+    let (width, height) = if nav {
+        (42, 42)
+    } else if id == 77 {
+        (412, 46)
+    } else {
+        (412, 62)
+    };
     SetWindowExtEx(dc, width, height, null_mut());
     SetViewportExtEx(dc, d.rcItem.right, d.rcItem.bottom, null_mut());
     let focus = d.itemState & ODS_FOCUS != 0 && d.itemState & ODS_NOFOCUSRECT == 0;
@@ -126,6 +213,10 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
         );
     }
     match id {
+        73 => {
+            line(dc, &[(30, 21), (11, 21), (19, 13)], WHITE);
+            line(dc, &[(11, 21), (19, 29)], WHITE);
+        }
         76 => {
             line(dc, &[(14, 14), (28, 28)], WHITE);
             line(dc, &[(14, 28), (28, 14)], WHITE);
@@ -155,7 +246,14 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
                 DT_CENTER,
             );
         }
-        _ => {}
+        _ => {
+            words(dc, 8, 17, &text(GetParent(d.hwndItem), id), 17, true, INK);
+            if matches!(id, 78 | 79) {
+                words(dc, 350, 18, "查看 ↗", 15, false, BLUE);
+            } else {
+                line(dc, &[(389, 24), (396, 31), (389, 38)], BLUE);
+            }
+        }
     }
     RestoreDC(dc, saved);
 }
@@ -172,85 +270,80 @@ unsafe fn paint(h: HWND, target: HDC) {
     SetViewportExtEx(dc, r.right, r.bottom, null_mut());
     rect(dc, 0, 0, W, H, 0, WHITE);
     let rule = |y| rect(dc, 24, y, 412, 1, 0, LINE);
-    header(dc, "关于 SleepGate");
-    words(
-        dc,
-        26,
-        149,
-        &format!("早睡锁   v{}", env!("CARGO_PKG_VERSION")),
-        21,
-        true,
-        INK,
-    );
-    words(dc, 258, 151, "关闭窗口可取消下载", 14, false, MUTED);
-    rule(258);
-    words(dc, 26, 273, "使用说明", 20, true, INK);
-    words(
-        dc,
-        26,
-        310,
-        "锁屏开始前 7 天内，每多成功解锁 1 次，",
-        16,
-        false,
-        INK,
-    );
-    words(
-        dc,
-        26,
-        335,
-        "本次要输入的口令行数就翻倍，每行 64 位。",
-        16,
-        false,
-        INK,
-    );
-    for count in 0..4 {
-        let x = 24 + count as i32 * 105;
-        rect(dc, x, 376, 97, 76, 14, 0xf0f5ff);
-        let center = |top, bottom, text: &str, size, bold, color| {
+    match current_page(h) {
+        71 => {
+            header(dc, "使用说明");
+            for (i, (title, a, b)) in GUIDE.iter().enumerate() {
+                let y = [130, 220, 310, 460][i];
+                let bottom = [220, 310, 460, 570][i];
+                badge(dc, 27, (y + bottom - 60) / 2, i as i32);
+                let top = y + if b.is_empty() { 12 } else { 9 };
+                words(dc, 108, top, title, 21, true, INK);
+                words(dc, 108, top + 33, a, 16, false, 0x354562);
+                words(
+                    dc,
+                    108,
+                    top + if i == 2 { 81 } else { 57 },
+                    b,
+                    16,
+                    false,
+                    0x354562,
+                );
+                if i == 2 {
+                    words(
+                        dc,
+                        108,
+                        top + 57,
+                        "依次输入 1、2、4、8 行，每行 64 位。",
+                        16,
+                        false,
+                        0x354562,
+                    );
+                    words(
+                        dc,
+                        108,
+                        top + 105,
+                        "成功解锁仅放行本次时段。",
+                        16,
+                        false,
+                        0x354562,
+                    );
+                }
+                if i < 3 {
+                    rule(bottom - 1);
+                }
+            }
+        }
+        _ => {
+            header(dc, "关于 SleepGate");
+            words(
+                dc,
+                29,
+                153,
+                &format!("早睡锁   v{}", env!("CARGO_PKG_VERSION")),
+                21,
+                true,
+                INK,
+            );
+            for y in [326, 389, 452] {
+                rule(y);
+            }
             say(
                 dc,
                 RECT {
-                    left: x,
-                    right: x + 97,
-                    top,
-                    bottom,
+                    left: 0,
+                    top: 453,
+                    right: W,
+                    bottom: 557,
                 },
-                text,
-                size,
-                bold,
-                color,
+                "计划离线运行  ·  关闭此窗口可取消下载",
+                15,
+                false,
+                MUTED,
                 DT_CENTER,
             );
-        };
-        center(382, 409, &format!("解锁 {count} 次"), 14, false, MUTED);
-        center(
-            408,
-            445,
-            &format!("{} 行", policy::rows(count)),
-            21,
-            true,
-            BLUE,
-        );
+        }
     }
-    words(
-        dc,
-        26,
-        466,
-        "前 7 天已解锁 4 次或以上，本次不能提前解锁。",
-        16,
-        true,
-        INK,
-    );
-    rule(513);
-    words(
-        dc,
-        26,
-        523,
-        "成功解锁只放行本次时段，下次仍按计划锁屏。",
-        15,
-        false,
-        MUTED,
-    );
     RestoreDC(dc, saved);
     BitBlt(target, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);

@@ -1,4 +1,4 @@
-SleepGate 1.3.2 — Rust 1.101.0 / x86_64-pc-windows-gnu
+SleepGate 1.3.3 — Rust 1.101.0 / x86_64-pc-windows-gnu
 
 Rust standard library, MIT terms. Additional bundled copyrights and licenses are provided in licenses/rust-library.html.
 MIT License
