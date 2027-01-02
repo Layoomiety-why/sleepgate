@@ -1,6 +1,6 @@
 //! Owned About window. The header and rows share a 460 x 570 coordinate system.
 use super::*;
-use theme::{moon, rect, rgb, say, BLUE, CREAM, INK, MUTED, WHITE};
+use theme::{moon, rect, rgb, say, BLUE, CREAM, INK, WHITE};
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED};
 const NIGHT: u32 = 0x162a52;
 const LINE: u32 = 0xdfe5ee;
@@ -51,10 +51,10 @@ pub unsafe fn open(h: HWND) -> Result<HWND> {
     for (id, title, x, y, width, height) in [
         (73, "返回", 12, 6, 42, 42),
         (76, "关闭", 406, 6, 42, 42),
-        (77, "检查更新", 24, 192, 412, 46),
-        (71, "使用说明", 24, 264, 412, 62),
-        (78, "GitHub 项目主页", 24, 327, 412, 62),
-        (79, "更新日志", 24, 390, 412, 62),
+        (77, "检查更新", 24, 216, 412, 46),
+        (71, "使用说明", 24, 304, 412, 62),
+        (78, "GitHub 项目主页", 24, 367, 412, 62),
+        (79, "更新日志", 24, 430, 412, 62),
     ] {
         let item = control(
             p,
@@ -325,23 +325,9 @@ unsafe fn paint(h: HWND, target: HDC) {
                 true,
                 INK,
             );
-            for y in [326, 389, 452] {
+            for y in [366, 429, 492] {
                 rule(y);
             }
-            say(
-                dc,
-                RECT {
-                    left: 0,
-                    top: 453,
-                    right: W,
-                    bottom: 557,
-                },
-                "计划离线运行  ·  关闭此窗口可取消下载",
-                15,
-                false,
-                MUTED,
-                DT_CENTER,
-            );
         }
     }
     RestoreDC(dc, saved);

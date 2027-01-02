@@ -181,6 +181,32 @@ struct App {
     updates: update::Settings,
     replacement: Option<update::Replacement>,
 }
+#[derive(Debug, PartialEq)]
+enum Startup {
+    Background,
+    Main,
+    About,
+}
+
+fn startup(background: bool, updated: bool) -> Startup {
+    // Older updaters also pass --background when starting a new release.
+    if updated {
+        Startup::About
+    } else if background {
+        Startup::Background
+    } else {
+        Startup::Main
+    }
+}
+
+#[test]
+fn update_reopens_about_even_from_older_updaters() {
+    assert_eq!(startup(true, true), Startup::About);
+    assert_eq!(startup(false, true), Startup::About);
+    assert_eq!(startup(true, false), Startup::Background);
+    assert_eq!(startup(false, false), Startup::Main);
+}
+
 impl App {
     unsafe fn show(&self) {
         let h = self
@@ -617,7 +643,7 @@ impl App {
         }
         self.tick()
     }
-    unsafe fn run(&mut self, background: bool, preview: bool) -> Result<()> {
+    unsafe fn run(&mut self, mode: Startup, preview: bool) -> Result<()> {
         let restart = RegisterWindowMessageW(w("TaskbarCreated").as_ptr());
         self.tray = !self.sandbox && tray(self.h, NIM_ADD);
         if SetTimer(self.h, 1, 1000, None) == 0 {
@@ -629,8 +655,14 @@ impl App {
         // Reconcile persisted releases and the current time before showing
         // settings or letting a preview replace a live restriction.
         if self.screens.is_empty() {
-            if !background {
-                self.show()
+            if mode != Startup::Background {
+                self.show();
+                if mode == Startup::About && !preview {
+                    match about::open(self.h) {
+                        Ok(popup) => self.popup = popup,
+                        Err(reason) => label(self.h, 6, &reason),
+                    }
+                }
             }
             if preview {
                 self.open(true)?;
@@ -639,7 +671,9 @@ impl App {
                 }
             }
         }
-        update::ready();
+        if mode == Startup::About {
+            update::ready();
+        }
         let mut m: MSG = zeroed();
         while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
             let parent = GetAncestor(m.hwnd, GA_ROOT);
@@ -886,7 +920,8 @@ unsafe fn start() -> Result<()> {
         hook: null_mut(),
         event,
     };
-    let result = app.run(arg("--background").is_some(), arg("--preview").is_some());
+    let mode = startup(arg("--background").is_some(), args.get(1).is_some_and(|a| a == "--update-start"));
+    let result = app.run(mode, arg("--preview").is_some());
     if let Some(pending) = app.replacement.take() {
         app.dismiss();
         DestroyWindow(h);

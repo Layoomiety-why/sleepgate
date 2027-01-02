@@ -235,14 +235,9 @@ impl Replacement {
     }
 }
 pub fn ready() {
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|a| a == "--update-start")
-    {
-        let mut out = std::io::stdout().lock();
-        let _ = out.write_all(b"OK");
-        let _ = out.flush();
-    }
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(b"OK");
+    let _ = out.flush();
 }
 
 #[cfg(test)]
