@@ -248,7 +248,7 @@ unsafe fn button(d: &DRAWITEMSTRUCT) {
         }
         _ => {
             words(dc, 8, 17, &text(GetParent(d.hwndItem), id), 17, true, INK);
-            if matches!(id, 78 | 79) {
+            if is_web_link(id) {
                 words(dc, 350, 18, "查看 ↗", 15, false, BLUE);
             } else {
                 line(dc, &[(389, 24), (396, 31), (389, 38)], BLUE);
@@ -350,8 +350,33 @@ unsafe fn paint(h: HWND, target: HDC) {
     DeleteObject(bitmap);
     DeleteDC(dc);
 }
+fn is_web_link(id: i32) -> bool {
+    matches!(id, 78 | 79)
+}
+
+#[test]
+fn hand_cursor_only_for_web_links() {
+    let controls = [71, 73, 76, 77, 78, 79];
+    assert_eq!(
+        controls.map(is_web_link),
+        [false, false, false, false, true, true]
+    );
+}
+
 pub unsafe extern "system" fn procedure(h: HWND, m: u32, a: usize, b: isize) -> isize {
     match m {
+        WM_SETCURSOR
+            if b as u16 == HTCLIENT as u16
+                && a as HWND != h
+                && is_web_link(GetDlgCtrlID(a as HWND)) =>
+        {
+            let hand = LoadCursorW(null_mut(), IDC_HAND);
+            if hand.is_null() {
+                return proc(h, m, a, b);
+            }
+            SetCursor(hand);
+            1
+        }
         WM_PAINT => {
             let mut ps = zeroed();
             let dc = BeginPaint(h, &mut ps);
