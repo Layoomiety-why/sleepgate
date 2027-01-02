@@ -8,7 +8,7 @@
 
 **Windows 10 / 11 x64** · 离线运行 · 无需注册 · MIT 许可
 
-[**下载 Windows 安装包 · v1.3.0**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.0/SleepGate-v1.3.0-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.0/SleepGate-v1.3.0-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.0/SleepGate-v1.3.0-windows.zip.sha256)
+[**下载 Windows 安装包 · v1.3.1**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.1/SleepGate-v1.3.1-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.1/SleepGate-v1.3.1-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.1/SleepGate-v1.3.1-windows.zip.sha256)
 
 </div>
 
@@ -69,21 +69,21 @@
 **怎么卸载？** 在允许修改时关闭「登录时自动启动」，从托盘退出并停用计划，安装版从 Windows 设置的应用列表卸载 SleepGate，免安装版删除解压的程序文件夹。若要保留计划和历史，保留数据目录即可。
 
 <details>
-<summary>可选步骤 · 校验 v1.3.0 下载文件</summary>
+<summary>可选步骤 · 校验 v1.3.1 下载文件</summary>
 
 在下载目录打开 PowerShell，运行与你下载的文件对应的命令。
 
 ```powershell
-Get-FileHash .\SleepGate-v1.3.0-windows-x64.msi -Algorithm SHA256
-Get-FileHash .\SleepGate-v1.3.0-windows.zip -Algorithm SHA256
+Get-FileHash .\SleepGate-v1.3.1-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\SleepGate-v1.3.1-windows.zip -Algorithm SHA256
 ```
 
-安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.0/SleepGate-v1.3.0-windows-x64.msi.sha256)，SHA-256 为 `dadbdb1a3b7cfc00cc2386865882632271e69ebb2b0766980bc23504ef336266`。
+安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.1/SleepGate-v1.3.1-windows-x64.msi.sha256)，SHA-256 为 `906a86d2cd1b300d384e1b0e5e632c2546ef3368094b17726000864f9fb049d1`。
 
 免安装 ZIP 的 SHA-256 为
 
 ```text
-ca048f8fb26799d6f7f18b358d631524b8b51453b9990010ed2f3951c65fb818
+f842915a1268786c195ea72179ba3003d43bfb8f68028810f75f1efb0e1d816d
 ```
 
 </details>
