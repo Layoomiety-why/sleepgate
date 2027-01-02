@@ -68,5 +68,15 @@
       "size": 99,
       "sha256": "5790bf2303f2b3891ef3ffcc4dd75c7bb7fc7135c6ef61c2766f3f854eb30866"
     }
+  },
+  "1.3.4": {
+    "SleepGate-v1.3.4-windows-x64.msi": {
+      "size": 864256,
+      "sha256": "862d5f2f161ca621cd61402f8baaf1b676ecab377cc76534646ecc5f9c97a593"
+    },
+    "SleepGate-v1.3.4-windows-x64.msi.sha256": {
+      "size": 99,
+      "sha256": "eed1a9267a9128e0946416cecfe17a598532f9e5d0863a0c110e058db531c6aa"
+    }
   }
 }

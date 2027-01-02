@@ -8,7 +8,7 @@
 
 **Windows 10 / 11 x64** · 离线运行 · 无需注册 · MIT 许可
 
-[**下载 Windows 安装包 · v1.3.3**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.3/SleepGate-v1.3.3-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.3/SleepGate-v1.3.3-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.3/SleepGate-v1.3.3-windows.zip.sha256)
+[**下载 Windows 安装包 · v1.3.4**](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.4/SleepGate-v1.3.4-windows-x64.msi)　·　[免安装 ZIP](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.4/SleepGate-v1.3.4-windows.zip)　·　[最新版本](https://github.com/Layoomiety-why/sleepgate/releases/latest)　·　[ZIP 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.4/SleepGate-v1.3.4-windows.zip.sha256)
 
 </div>
 
@@ -69,21 +69,21 @@
 **怎么卸载？** 在允许修改时关闭「登录时自动启动」，从托盘退出并停用计划，安装版从 Windows 设置的应用列表卸载 SleepGate，免安装版删除解压的程序文件夹。若要保留计划和历史，保留数据目录即可。
 
 <details>
-<summary>可选步骤 · 校验 v1.3.3 下载文件</summary>
+<summary>可选步骤 · 校验 v1.3.4 下载文件</summary>
 
 在下载目录打开 PowerShell，运行与你下载的文件对应的命令。
 
 ```powershell
-Get-FileHash .\SleepGate-v1.3.3-windows-x64.msi -Algorithm SHA256
-Get-FileHash .\SleepGate-v1.3.3-windows.zip -Algorithm SHA256
+Get-FileHash .\SleepGate-v1.3.4-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\SleepGate-v1.3.4-windows.zip -Algorithm SHA256
 ```
 
-安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.3/SleepGate-v1.3.3-windows-x64.msi.sha256)，SHA-256 为 `2618c486b790055cea1ed410462aa520b43a2704e1ed0683ba5fc6c3814d77cc`。
+安装版请核对 [MSI 校验文件](https://github.com/Layoomiety-why/sleepgate/releases/download/v1.3.4/SleepGate-v1.3.4-windows-x64.msi.sha256)，SHA-256 为 `862d5f2f161ca621cd61402f8baaf1b676ecab377cc76534646ecc5f9c97a593`。
 
 免安装 ZIP 的 SHA-256 为
 
 ```text
-29c1ba7b121277a8869e676905bf3180fcef491371470116ea828c1558f04ed9
+68d225b1eeb1fb8e3d73700119dffa1d51111308977dae524cc2ebc6b4ead49c
 ```
 
 </details>
